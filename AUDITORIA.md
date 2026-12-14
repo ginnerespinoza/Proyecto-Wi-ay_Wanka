@@ -1,0 +1,101 @@
+# Auditoría técnica de Wiñay Wanka
+
+**Base examinada:** 7ff0913, copia local asociada a ginnerespinoza/Proyecto-Wi-ay_Wanka. 14 de diciembre de 2026. Proyecto académico con una interfaz y una API sustanciales. La evidencia permite presentar diseño e implementación en un portafolio. El uso con datos o fondos reales requiere corregir la autorización, reproducir el esquema y probar la integridad de los movimientos.
+
+## Alcance, método y madurez
+
+Se inventariaron los 74 archivos versionados, los manifiestos, lockfiles, ramas, rutas, SQL y las dependencias entre interfaz, API y persistencia. La lectura detallada se concentró en autenticación, reportes, pagos, transferencias y chat. Esta revisión estática y las comprobaciones puntuales no certifican todo el sistema. El historial publicado contiene un commit de importación y no permite atribuir a una persona todos los módulos.
+
+## Arquitectura y dominio
+
+SPA React con React Router, Axios, React Hook Form y Zod. Vite entrega la interfaz en desarrollo. Express recibe JSON, valida JWT y delega a 15 controladores. Estos mezclan autorización, reglas y acceso a PostgreSQL mediante pg. bcrypt verifica las contraseñas. El proceso Node usa fetch para Gemini. Es un monolito de API organizado por áreas, con cliente independiente y parte de las reglas en SQL. Extraer primero la operación de débito y su política de titularidad ofrece más valor que dividir el despliegue.
+
+| Proceso | Evidencia y estado |
+|---|---|
+| Acceso | Registro público como socio, creación de usuarios por administrador, hash bcrypt con coste 12, bloqueo por intentos y JWT con caducidad. El ciclo de desbloqueo presenta un defecto. |
+| Socios y cuentas | Rutas y pantallas de socios, ahorro, corriente, tarjetas y ahorro infantil. Un usuario puede vincularse a un socio, que tiene cuentas. La revisión no acreditó el ciclo completo de alta desde una base vacía. |
+| Crédito | Solicitud y revisión por personal, préstamo, generación de cuotas, pagos parciales, cálculo de mora y marca del segundo domingo. Un préstamo tiene cuotas y una cuota admite varios pagos. |
+| Transferencias | Validación de identificadores, cuentas distintas, tipos admitidos, monto positivo, estado activo, saldo y sobregiro. Dos movimientos comparten referencia. El controlador bloquea las cuentas en orden y confirma o revierte la transacción. La autorización del débito está incompleta. |
+| Administración | Aportaciones, caja chica, reportes, auditoría y notificaciones tienen rutas y pantallas. La existencia del código no acredita los resultados contables. |
+| Asistente | El personal consulta datos financieros mediante un servicio externo. Hay límite de longitud y tiempo de espera. La minimización de datos está pendiente. |
+
+No había README de producto que prometiera funciones inexistentes. Quedan abiertas tres decisiones de negocio: qué reportes puede leer un socio, cuándo puede operar personal en nombre de un titular y cuál es la regla oficial de redondeo y tolerancia para pagos. Las respuestas deben convertirse en criterios de aceptación.
+
+## Hallazgos y trazabilidad
+
+Las líneas se refieren al commit indicado. Las severidades reflejan el impacto en un entorno con datos reales. Los tiempos son estimaciones de desarrollo y prueba.
+
+| ID · prioridad · severidad | Evidencia y efecto | Corrección y aceptación | Esfuerzo |
+|---|---|---|---|
+| A01 · P0 · Crítico | routes/index.js:92 autentica. controllers/transferenciasController.js:35–63 bloquea y lee el origen solo por ID. La API carece de una decisión de titularidad antes del débito. Riesgo de movimientos sobre cuentas ajenas. | Resolver el socio desde la identidad verificada y autorizar el origen dentro de la transacción. Con dos socios ficticios, una operación ajena debe dejar intactos saldos, movimientos y notificaciones. | 1–2 días |
+| A02 · P1 · Alto | routes/index.js:119 y controllers/reportesController.js:11–32 permiten al usuario autenticado consultar el reporte global con nombres, teléfono e importes. | Definir alcance por rol, separar reportes personales y globales y verificar denegación y aislamiento por socio. | 1 día |
+| A03 · P1 · Alto | controllers/authController.js:61 asigna OPERADOR si la consulta de roles queda vacía. middleware/auth.js confía en el rol firmado durante la vigencia del token. | Denegar sesión sin rol válido y definir revocación al quitar privilegios. Probar cuenta sin rol, baja y cambio de rol. | 1 día |
+| A04 · P1 · Medio | controllers/authController.js:26–45 comprueba el estado antes del plazo y asigna BLOQUEADO tras cinco fallos. El login por sí solo no recupera la cuenta al vencer el plazo. | Separar bloqueo temporal y baja administrativa. Probar antes y después de 30 minutos y verificar que una baja permanece bloqueada. | ½–1 día |
+| A05 · P1 · Alto potencial | controllers/prestamosController.js:143–174 lee cuota y suma pagos antes del INSERT sin bloqueo explícito de la cuota. Dos operaciones concurrentes podrían aceptar el mismo saldo disponible. | Serializar el pago por cuota, revisar restricciones y comprobar dos transacciones concurrentes sobre PostgreSQL. | 1–2 días |
+| A06 · P1 · Alto | db/pool.js:86–93 altera tablas y reemplaza funciones al importar el módulo; ignora excepciones. db/setup.sql:4 y 23 presupone entidades previas. Un servidor puede aceptar tráfico con esquema incompatible. | Separar identidad de migraciones y de aplicación, versionar el esquema inicial y fallar con diagnóstico si la versión es incompatible. Validar desde una base vacía y actualizar una copia existente. | 2–3 días |
+| A07 · P1 · Alto | services/financialContext.js:138 incorpora DNI al contexto del socio; controllers/chatController.js:25–29 lo serializa y services/aiService.js:15 inicia la petición externa. Riesgo de transferencia de datos personales. | Limitar campos por finalidad, retirar identificadores y probar el cuerpo enviado con proveedor simulado y datos ficticios. | 1 día |
+| A08 · P2 · Medio | frontend/src/services/api.js:6–17 usa localStorage y descarta la sesión ante cualquier 403. Un rechazo normal de permisos desconecta al usuario. El almacenamiento aumenta el impacto potencial de XSS. | Distinguir sesión inválida de permiso insuficiente, coordinar códigos con middleware y probar ambos recorridos. | ½–1 día |
+| A09 · P1 · Medio | controllers/reportesController.js:17–28 cuenta cuotas después de unir pagos. Varios abonos de una cuota multiplican filas y pueden inflar el conteo. | Agregar pagos antes de unir o contar cuotas distintas. Caso de aceptación: una cuota y dos abonos dan una cuota y la suma de ambos pagos. | ½ día |
+| A10 · P3 · Medio | Ambos package.json carecen de script test. La base publicada carece de suite, CI y guía inicial. | Crear pruebas verificables por operación y exigirlas al integrar. | 2–4 días |
+
+Las rutas de backend de la tabla parten de backend/src. A01 y A02 son fallos confirmados por inspección de la aplicación; el impacto no se reprodujo sobre un servicio. A05 depende además de restricciones y aislamiento efectivos en PostgreSQL. Clasificación de acceso según OWASP Top 10 A01:2021, API1:2023, CWE-862 y objetivo ASVS de autorización en servidor. Esta revisión no equivale a certificación ASVS.
+
+**Otros controles.** La selección de tabla de transferencia procede de dos constantes tras validar el tipo. La interpolación en ese punto por sí sola no acredita inyección SQL. El token se adjunta mediante Authorization; haría falta revisar el diseño CSRF si se pasa a cookies. No se confirmó XSS, ejecución de comandos ni configuración TLS de despliegue. CORS está fijado a localhost:5173 en backend/src/index.js:8. Los errores generales se registran y la ruta de chat devuelve algunos mensajes del proveedor. Revisar cabeceras y redacción de logs en el despliegue. El nuevo historial excluye backend/.env; la rotación de secretos del repositorio anterior queda sin verificar.
+
+## Principios, patrones y calidad
+
+- **Cohesión y responsabilidad única:** chatController coordina y aiService encapsula el proveedor y el timeout. transferenciasController combina validación, persistencia, contabilidad y avisos. Extraer la política de autorización primero facilita revisión y prueba.
+- **Fachada y adaptador:** frontend/src/services/api.js agrupa llamadas por módulo sobre Axios. backend/src/services/aiService.js traduce el contrato interno a Gemini. La dependencia del servicio importado es directa; no existe un contenedor de inyección.
+- **Transacciones:** BEGIN, COMMIT, ROLLBACK y release sobre un cliente pg forman una unidad atómica en transferencias. Es una transacción explícita; el proyecto no implementa el patrón Unit of Work con seguimiento de entidades. pool.js exporta una instancia compartida mediante la caché de módulos.
+- **Suscripciones:** NotificationContext.jsx:29 actualiza datos por sondeo y React Context distribuye el estado. No se identificó un observador de eventos del dominio. No se identificaron Repository, Factory, Strategy ni una capa DTO formal en los recorridos examinados.
+- **DRY, encapsulación y dependencias:** los controladores repiten validaciones UUID y tratamiento de transacciones. El portal ClientPortal.jsx ocupa más de 52 KB. Separar secciones al modificar un flujo concreto y centralizar políticas compartidas con pruebas. La presencia de varios layouts por nombre requiere comprobar importaciones antes de retirar código.
+- **SOLID, KISS y YAGNI:** el acoplamiento directo a pg dificulta sustituir persistencia. Las funciones pequeñas del frontend se prueban sin infraestructura. No hay jerarquía de clases suficiente para evaluar sustitución de Liskov; introducir interfaces o fábricas en cada controlador añadiría coste sin resolver la autorización.
+
+## Verificaciones, pruebas pendientes y automatización
+
+| Comprobación | Resultado |
+|---|---|
+| Git, Windows, Node, npm | Git 2.53.0.windows.2, Node 24.14.1, npm 11.11.0. main limpia al inicio, igual a la referencia local origin/main. |
+| Sintaxis | node --check satisfactorio en los 24 archivos JS de backend/src y scripts de raíz. |
+| Comprobación funcional aislada | Cuatro aserciones pasaron sobre nombreSocio, socioActivo, normEstado y tasaMensualPct. No constituyen suite de regresión. |
+| Compilación | La revisión previa compiló la copia de trabajo original con Vite y módulos locales. La comparación posterior verificó igualdad de las fuentes publicadas. Instalación limpia y compilación de un clon quedan pendientes. |
+| Dependencias | Lockfiles v3 en ambos paquetes. npm audit de frontend y npm audit --omit=dev de backend quedaron sin resultado por fallo DNS del registro. No se dictamina ausencia de vulnerabilidades. |
+| Infraestructura y privacidad | Sin base desechable inicializable desde el repo. No se ejecutaron pagos, llamadas al modelo ni operaciones en una BD real. Sin medición de cobertura, rendimiento, E2E o TLS. |
+| Git | git check-ignore reconoce backend/.env. git diff --check HEAD sin incidencias sobre la base. Se verificó el destino antes del push; Git no resolvió github.com. |
+
+**Pipeline propuesto:** GitHub Actions en solicitudes a develop, test y main, con permisos de lectura. Fijar versión de Node validada, instalar ambos lockfiles mediante npm ci, analizar JS/JSX con ESLint una vez configurado, ejecutar pruebas node:test y compilar Vite. Usar PostgreSQL efímero para migraciones, dos socios sintéticos y pruebas de autorización, concurrencia y rollback. Simular Gemini. Añadir análisis de dependencias y secretos con salida diferenciada si falla la red. Añadir Playwright para acceso, denegación y pago parcial. Guardar resultados y exigir comprobaciones aprobadas antes de integrar. El despliegue queda fuera de este flujo.
+
+## Git y GitLab
+
+Se crearon develop y test en 7ff0913; docs/auditoria contiene únicamente documentación de esta revisión. Usar ramas cortas, PR a develop, validación en test y promoción revisada a main. En un proyecto individual bastaría develop con CI; test permite mostrar una validación separada si se registra qué versión se aprobó. Evitar desarrollar directamente en test.
+
+Para completar la publicación desde publicacion-github con red disponible:
+
+```powershell
+git remote get-url --push origin
+git push --atomic -u origin develop test
+git ls-remote --heads origin develop test
+```
+
+GitHub es la fuente principal. Para el proyecto público pedido bajo @Ginner200, registrar el remoto secundario únicamente con la URL que confirme GitLab. Al inicio conviene publicar ramas concretas en una sola dirección y comprobar sus hashes. Un espejo reduce pasos manuales cuando esté disponible y se valide su configuración. La sincronización por CI añadiría un secreto y permisos de escritura; reservarla para cuando el mantenimiento manual sea un problema. Evitar commits independientes en la réplica. La autenticación, los permisos y la publicación secundaria requieren verificación.
+
+## Plan ejecutable y aceptación
+
+| Etapa y alcance | Dependencias y riesgo | Prueba de salida |
+|---|---|---|
+| 1. Seguridad y estabilidad: A01–03, A06–07. Autorización en controladores, proyección del chat y migraciones. | Confirmar permisos por rol y datos permitidos. Riesgo alto de bloquear flujos legítimos o alterar esquemas. | Matriz socio propio/ajeno/personal, esquema desde cero y actualización de copia; chat simulado sin DNI. |
+| 2. Defectos: A04, A05, A08, A09. | Base sintética y reglas de pago aprobadas. Riesgo en saldos y sesiones. | Reloj controlado, pagos simultáneos y parciales, 403 sin desconexión indebida y reporte conciliado. |
+| 3. Arquitectura: extraer política de transferencia y separar aviso posterior al commit. | Cubrir flujo existente primero. Riesgo de cambiar límites de transacción. | Fallo simulado previo al commit revierte todo; fallo de aviso posterior conserva un único movimiento contable por lado. |
+| 4. Testing: scripts por paquete, fixtures y pruebas de API y portal. | Etapas 1 y 2. Riesgo de pruebas dependientes de datos compartidos. | Dos ejecuciones consecutivas aisladas con iguales resultados y cobertura informada por módulo. |
+| 5. Git y CI: publicar ramas, configurar comprobaciones y réplica. | Acceso verificado a ambos destinos. Riesgo de divergencia. | Comparar hashes de ramas y demostrar que una PR con prueba fallida queda bloqueada. |
+| 6. Portafolio: README, capturas con datos sintéticos y demo de un recorrido. | Instalación reproducible y consentimiento de autores para elegir licencia. | Otro estudiante puede instalar y completar el recorrido sin recibir credenciales o respaldos personales. |
+
+## CV, LinkedIn y entrevista
+
+**CV:** Wiñay Wanka — Proyecto académico de gestión financiera de socios con React, Express y PostgreSQL. Incluye cuentas, préstamos, pagos por cuota y transferencias con registro de movimientos.
+
+**LinkedIn:** En Wiñay Wanka trabajé en un proyecto académico que conecta un portal de socios con un panel administrativo. El sistema organiza cuentas, préstamos y pagos en PostgreSQL. La revisión técnica identificó dos prioridades: verificar la titularidad de cada operación en la API y probar la consistencia de saldos bajo concurrencia.
+
+**Aportes defendibles:** integración cliente–API, modelado relacional, transacciones SQL, autenticación por roles y análisis de permisos son competencias observables en el proyecto. Personaliza en primera persona únicamente las tareas que realizaste. En entrevista muestra una transferencia con datos ficticios, explica por qué se ordenan los bloqueos y qué protege un rollback. Distingue la verificación del titular del simple inicio de sesión. Presenta las pruebas pendientes como trabajo identificado.
+
+**Conclusión:** el proyecto ya permite explicar decisiones reales de ingeniería. El hito técnico más valioso es demostrar con dos socios ficticios que el sistema aísla sus operaciones y conserva los saldos incluso ante un fallo o dos pagos simultáneos.
