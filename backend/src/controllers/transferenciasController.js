@@ -1,3 +1,4 @@
+const { esPersonal } = require('../middleware/roles')
 const pool = require('../db/pool')
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -13,14 +14,15 @@ const transferir = async (req, res) => {
     return res.status(400).json({ error: 'Cuenta origen inválida' })
   if (!cuenta_destino_id || !uuidRe.test(String(cuenta_destino_id)))
     return res.status(400).json({ error: 'Cuenta destino inválida' })
-  if (cuenta_origen_id === cuenta_destino_id)
+  if (String(cuenta_origen_id).toLowerCase() === String(cuenta_destino_id).toLowerCase())
     return res.status(400).json({ error: 'Las cuentas origen y destino no pueden ser la misma' })
   if (!['AHORRO', 'CORRIENTE'].includes(String(tipo_origen).toUpperCase()))
     return res.status(400).json({ error: 'Tipo de cuenta origen inválido' })
   if (!['AHORRO', 'CORRIENTE'].includes(String(tipo_destino).toUpperCase()))
     return res.status(400).json({ error: 'Tipo de cuenta destino inválido' })
 
-  const m = parseFloat(monto)
+  const importe = String(monto ?? '').trim()
+  const m = /^\d+(?:\.\d{1,2})?$/.test(importe) ? Number(importe) : NaN
   if (!Number.isFinite(m) || m <= 0 || m > 999999999.99)
     return res.status(400).json({ error: 'Monto inválido' })
   if (!descripcion || !String(descripcion).trim())
@@ -36,9 +38,9 @@ const transferir = async (req, res) => {
     await client.query('BEGIN')
 
     // Bloquear cuentas en orden consistente para evitar deadlock
-    const ids = [cuenta_origen_id, cuenta_destino_id].sort()
+    const ids = [cuenta_origen_id.toLowerCase(), cuenta_destino_id.toLowerCase()].sort()
     for (const id of ids) {
-      const tabla = id === cuenta_origen_id ? tablaOrigen : tablaDestino
+      const tabla = id === cuenta_origen_id.toLowerCase() ? tablaOrigen : tablaDestino
       await client.query(`SELECT id FROM ${tabla} WHERE id = $1 FOR UPDATE`, [id])
     }
 
@@ -47,8 +49,10 @@ const transferir = async (req, res) => {
       `SELECT c.*, eg.codigo AS estado_codigo
        FROM ${tablaOrigen} c
        JOIN estados_generales eg ON eg.id = c.estado_id
-       WHERE c.id = $1`,
-      [cuenta_origen_id]
+       WHERE c.id = $1 AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM socios s WHERE s.id = c.socio_id AND s.usuario_id = $3
+       ))`,
+      [cuenta_origen_id, esPersonal(req.usuario), req.usuario.id]
     )
     if (!origen.rows[0]) {
       await client.query('ROLLBACK')
@@ -193,8 +197,8 @@ const historial = async (req, res) => {
              LEFT JOIN socios s_o ON s_o.id = COALESCE(ca_o.socio_id, cc_o.socio_id)
              LEFT JOIN socios s_d ON s_d.id = COALESCE(ca_d.socio_id, cc_d.socio_id)
              LEFT JOIN usuarios u ON u.id = t.registrado_por
-             WHERE 1=1`
-    const params = []
+             WHERE ($1::boolean OR $2 IN (s_o.usuario_id, s_d.usuario_id))`
+    const params = [esPersonal(req.usuario), req.usuario.id]
     if (cuenta_id) {
       params.push(cuenta_id)
       q += ` AND (t.cuenta_origen_id = $${params.length} OR t.cuenta_destino_id = $${params.length})`
@@ -271,7 +275,8 @@ const obtener = async (req, res) => {
        LEFT JOIN socios s_o ON s_o.id = COALESCE(ca_o.socio_id, cc_o.socio_id)
        LEFT JOIN socios s_d ON s_d.id = COALESCE(ca_d.socio_id, cc_d.socio_id)
        LEFT JOIN usuarios u ON u.id = t.registrado_por
-       WHERE t.id = $1`, [req.params.id]
+       WHERE t.id = $1 AND ($2::boolean OR $3 IN (s_o.usuario_id, s_d.usuario_id))`,
+      [req.params.id, esPersonal(req.usuario), req.usuario.id]
     )
     if (!r.rows[0]) return res.status(404).json({ error: 'Transferencia no encontrada' })
     res.json(r.rows[0])

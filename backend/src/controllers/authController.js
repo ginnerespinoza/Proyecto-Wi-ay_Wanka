@@ -58,7 +58,8 @@ const login = async (req, res) => {
       [u.id]
     )
 
-    const rol = u.roles?.find(x => x && x !== 'null') || 'OPERADOR'
+    const rol = u.roles?.find(x => ['ADMINISTRADOR', 'OPERADOR', 'SOCIO'].includes(x))
+    if (!rol) return res.status(403).json({ error: 'Cuenta sin rol autorizado' })
     const token = jwt.sign(
       { id: u.id, correo: u.correo, rol: rol.toLowerCase(), nombre: u.nombre, apellido: u.apellido },
       process.env.JWT_SECRET,

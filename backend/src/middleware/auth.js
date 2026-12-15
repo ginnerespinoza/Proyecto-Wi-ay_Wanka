@@ -1,3 +1,4 @@
+const { esPersonal } = require('./roles')
 const jwt = require('jsonwebtoken')
 
 const verificarToken = (req, res, next) => {
@@ -19,8 +20,7 @@ const soloAdministrador = (req, res, next) => {
 }
 
 const staff = (req, res, next) => {
-  const r = (req.usuario?.rol || '').toLowerCase()
-  if (r !== 'administrador' && r !== 'operador') return res.status(403).json({ error: 'Acceso restringido al personal autorizado' })
+  if (!esPersonal(req.usuario)) return res.status(403).json({ error: 'Acceso restringido al personal autorizado' })
   next()
 }
 
