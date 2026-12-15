@@ -1,0 +1,43 @@
+name: Verificar Wiñay Wanka
+on:
+  pull_request:
+    branches: [develop, test, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: wwtester
+          POSTGRES_DB: ww_pruebas
+          POSTGRES_PASSWORD: solo_para_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wwtester -d ww_pruebas"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_NAME: ww_pruebas
+      DB_USER: wwtester
+      DB_PASSWORD: solo_para_ci
+      PGPASSWORD: solo_para_ci
+      WW_CLUSTER_TEMPORAL: '1'
+      JWT_SECRET: clave_sintetica_solo_para_pruebas
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix backend
+      - run: npm ci --prefix frontend
+      - run: npm test --prefix backend
+      - run: psql -X -h 127.0.0.1 -U wwtester -d ww_pruebas -f backend/migrations/instalar.sql
+      - run: psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U wwtester -d ww_pruebas -f backend/test/esquema.sql
+      - run: node --test backend/test/integracion.test.js
+      - run: npm run build --prefix frontend

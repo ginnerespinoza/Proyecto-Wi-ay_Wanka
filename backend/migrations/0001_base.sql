@@ -776,70 +776,62 @@ ALTER TABLE ONLY public.auditoria_acciones ALTER COLUMN id SET DEFAULT nextval('
 
 ALTER TABLE ONLY public.historial_accesos ALTER COLUMN id SET DEFAULT nextval('public.historial_accesos_id_seq'::regclass);
 
-COPY public.categorias_caja (id, nombre, aplica) FROM stdin;
-1	Aportaciones de socios	INGRESO
-2	Recuperación préstamos	INGRESO
-3	Intereses cobrados	INGRESO
-4	Otros ingresos	INGRESO
-5	Préstamos desembolsados	EGRESO
-6	Útiles de oficina	EGRESO
-7	Servicios básicos	EGRESO
-8	Transporte	EGRESO
-9	Mantenimiento	EGRESO
-10	Reuniones	EGRESO
-11	Otros gastos	EGRESO
-12	Cuotas de socios	INGRESO
-13	Intereses de préstamos	INGRESO
-14	Multas y penalidades	INGRESO
-15	Donaciones recibidas	INGRESO
-20	Eventos institucionales	EGRESO
-21	Gastos administrativos	EGRESO
-22	Otros egresos	EGRESO
-\.
+INSERT INTO public.categorias_caja (id, nombre, aplica) OVERRIDING SYSTEM VALUE VALUES
+    ('1', 'Aportaciones de socios', 'INGRESO'),
+    ('2', 'Recuperación préstamos', 'INGRESO'),
+    ('3', 'Intereses cobrados', 'INGRESO'),
+    ('4', 'Otros ingresos', 'INGRESO'),
+    ('5', 'Préstamos desembolsados', 'EGRESO'),
+    ('6', 'Útiles de oficina', 'EGRESO'),
+    ('7', 'Servicios básicos', 'EGRESO'),
+    ('8', 'Transporte', 'EGRESO'),
+    ('9', 'Mantenimiento', 'EGRESO'),
+    ('10', 'Reuniones', 'EGRESO'),
+    ('11', 'Otros gastos', 'EGRESO'),
+    ('12', 'Cuotas de socios', 'INGRESO'),
+    ('13', 'Intereses de préstamos', 'INGRESO'),
+    ('14', 'Multas y penalidades', 'INGRESO'),
+    ('15', 'Donaciones recibidas', 'INGRESO'),
+    ('20', 'Eventos institucionales', 'EGRESO'),
+    ('21', 'Gastos administrativos', 'EGRESO'),
+    ('22', 'Otros egresos', 'EGRESO');
 
-COPY public.estados_cuota (id, codigo, nombre) FROM stdin;
-1	PENDIENTE	Pendiente
-2	PAGADO	Pagado
-3	VENCIDO	Vencido
-4	PARCIAL	Pago parcial
-\.
+INSERT INTO public.estados_cuota (id, codigo, nombre) OVERRIDING SYSTEM VALUE VALUES
+    ('1', 'PENDIENTE', 'Pendiente'),
+    ('2', 'PAGADO', 'Pagado'),
+    ('3', 'VENCIDO', 'Vencido'),
+    ('4', 'PARCIAL', 'Pago parcial');
 
-COPY public.estados_generales (id, codigo, nombre) FROM stdin;
-1	ACTIVO	Activo
-2	INACTIVO	Inactivo
-3	BLOQUEADO	Bloqueado
-4	SUSPENDIDO	Suspendido
-14	BLOQUEADA	Bloqueada
-15	CANCELADA	Cancelada
-16	PENDIENTE	Pendiente
-\.
+INSERT INTO public.estados_generales (id, codigo, nombre) OVERRIDING SYSTEM VALUE VALUES
+    ('1', 'ACTIVO', 'Activo'),
+    ('2', 'INACTIVO', 'Inactivo'),
+    ('3', 'BLOQUEADO', 'Bloqueado'),
+    ('4', 'SUSPENDIDO', 'Suspendido'),
+    ('14', 'BLOQUEADA', 'Bloqueada'),
+    ('15', 'CANCELADA', 'Cancelada'),
+    ('16', 'PENDIENTE', 'Pendiente');
 
-COPY public.estados_prestamo (id, codigo, nombre) FROM stdin;
-1	ACTIVO	Activo
-2	EN_MORA	En mora
-3	CANCELADO	Cancelado
-4	REFINANCIADO	Refinanciado
-\.
+INSERT INTO public.estados_prestamo (id, codigo, nombre) OVERRIDING SYSTEM VALUE VALUES
+    ('1', 'ACTIVO', 'Activo'),
+    ('2', 'EN_MORA', 'En mora'),
+    ('3', 'CANCELADO', 'Cancelado'),
+    ('4', 'REFINANCIADO', 'Refinanciado');
 
-COPY public.permisos (id, codigo, nombre, modulo, accion) FROM stdin;
-\.
 
-COPY public.roles (id, codigo, nombre, descripcion, estado_id) FROM stdin;
-1	ADMINISTRADOR	Administrador	Control total del sistema financiero	1
-2	OPERADOR	Operador	Registro y seguimiento de operaciones	1
-3	SOCIO	Socio	Consulta de información personal	1
-\.
 
-COPY public.roles_permisos (rol_id, permiso_id) FROM stdin;
-\.
+INSERT INTO public.roles (id, codigo, nombre, descripcion, estado_id) OVERRIDING SYSTEM VALUE VALUES
+    ('1', 'ADMINISTRADOR', 'Administrador', 'Control total del sistema financiero', '1'),
+    ('2', 'OPERADOR', 'Operador', 'Registro y seguimiento de operaciones', '1'),
+    ('3', 'SOCIO', 'Socio', 'Consulta de información personal', '1');
 
-COPY public.tipos_movimiento (id, codigo, nombre) FROM stdin;
-1	INGRESO	Ingreso
-2	EGRESO	Egreso
-3	DEPOSITO	Depósito ahorro
-4	RETIRO	Retiro ahorro
-12	TRANSFERENCIA	Transferencia
-\.
+
+
+INSERT INTO public.tipos_movimiento (id, codigo, nombre) OVERRIDING SYSTEM VALUE VALUES
+    ('1', 'INGRESO', 'Ingreso'),
+    ('2', 'EGRESO', 'Egreso'),
+    ('3', 'DEPOSITO', 'Depósito ahorro'),
+    ('4', 'RETIRO', 'Retiro ahorro'),
+    ('12', 'TRANSFERENCIA', 'Transferencia');
 
 SELECT pg_catalog.setval('public.categorias_caja_id_seq', 22, true);
 
