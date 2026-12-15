@@ -151,3 +151,107 @@ test('cambiar permisos del rol invalida sus sesiones activas', async () => {
   await pool.query("INSERT INTO roles_permisos(rol_id,permiso_id) SELECT id,$1 FROM roles WHERE codigo='OPERADOR'",[p.id])
   assert.equal((await api('/reportes/prestamos',u)).status,401)
 })
+
+const tablasCuenta = { AHORRO: 'cuentas_ahorro', CORRIENTE: 'cuentas_corriente' }
+
+async function prepararReversion(tipoOrigen, tipoDestino) {
+  const personal = await usuario(randomUUID(), 'OPERADOR')
+  const cuentas = []
+  for (const tipo of [tipoOrigen, tipoDestino]) {
+    const numero = randomUUID().slice(0, 18)
+    const { rows } = await pool.query(
+      `INSERT INTO ${tablasCuenta[tipo]}(socio_id,numero_cuenta,saldo,estado_id)
+       SELECT id,$1,100,1 FROM socios WHERE usuario_id=$2 RETURNING id`,
+      [numero, cuentas.length ? otro.id : titular.id])
+    cuentas.push(rows[0].id)
+  }
+  const [emisor,receptor] = cuentas
+  const envio = await api('/transferencias', titular, {
+    cuenta_origen_id:emisor, tipo_origen:tipoOrigen, cuenta_destino_id:receptor,
+    tipo_destino:tipoDestino, monto:'17.25', descripcion:'Prueba de devolución',
+  })
+  assert.equal(envio.status,200)
+  const {referencia} = await envio.json()
+  const {rows:[tx]} = await pool.query('SELECT id FROM transferencias WHERE referencia=$1',[referencia])
+  const historial = async () => {
+    const respuesta = await api('/transferencias?cuenta_id='+emisor,titular)
+    assert.equal(respuesta.status,200)
+    const filas = await respuesta.json()
+    assert.equal(filas.length,1)
+    assert.equal(filas[0].id,tx.id)
+    return filas[0].estado
+  }
+  const balances = async () => {
+    const {rows:[r]} = await pool.query(
+      `SELECT a.saldo AS emisor,b.saldo AS receptor FROM ${tablasCuenta[tipoOrigen]} a,
+       ${tablasCuenta[tipoDestino]} b WHERE a.id=$1 AND b.id=$2`, cuentas)
+    return [r.emisor,r.receptor]
+  }
+  const movimientos = async () => (await pool.query(
+    `SELECT m.cuenta_id,m.tipo_cuenta,m.cuenta_destino_id,m.monto,m.saldo_anterior,m.saldo_posterior,
+       m.referencia,m.registrado_por,t.codigo FROM movimientos_cuenta m
+       JOIN tipos_movimiento t ON t.id=m.tipo_mov_id WHERE m.referencia IN ($1,$2)
+       ORDER BY m.referencia,m.cuenta_id`,[referencia,'REV-'+referencia])).rows
+  const revertir = (u=personal) => fetch(url+'/transferencias/'+tx.id+'/estado',{
+    method:'PATCH', headers:{ Authorization:'Bearer '+u.token,'Content-Type':'application/json' },
+    body:JSON.stringify({estado:'REVERTIDA'}),
+  })
+  assert.equal(await historial(),'COMPLETADA')
+  assert.deepEqual(await balances(),['82.75','117.25'])
+  assert.equal((await movimientos()).length,2)
+  return {tx,emisor,receptor,personal,referencia,historial,balances,movimientos,revertir}
+}
+
+for (const tipoOrigen of Object.keys(tablasCuenta)) {
+  for (const tipoDestino of Object.keys(tablasCuenta)) {
+    test('reversión '+tipoOrigen+' a '+tipoDestino+' restaura los saldos y el diario', async () => {
+      const t = await prepararReversion(tipoOrigen,tipoDestino)
+      assert.equal((await t.revertir(otro)).status,403)
+      assert.equal((await t.revertir()).status,200)
+      assert.equal(await t.historial(),'REVERTIDA')
+      assert.deepEqual(await t.balances(),['100.00','100.00'])
+      assert.equal((await t.revertir()).status,400)
+      const diario = await t.movimientos()
+      assert.equal(diario.length,4)
+      const reversos = diario.filter(m=>m.codigo==='REVERSION')
+      assert.equal(reversos.length,2)
+      for (const m of reversos) {
+        assert.equal(m.referencia,'REV-'+t.referencia)
+        assert.equal(m.registrado_por,t.personal.id)
+        assert.equal(m.monto,'17.25')
+        assert.equal(m.saldo_posterior,'100.00')
+        const debito = m.cuenta_id === t.receptor
+        assert.equal(m.cuenta_id,debito ? t.receptor : t.emisor)
+        assert.equal(m.tipo_cuenta,debito ? tipoDestino : tipoOrigen)
+        assert.equal(m.cuenta_destino_id,debito ? t.emisor : null)
+        assert.equal(m.saldo_anterior,debito ? '117.25' : '82.75')
+      }
+      assert.deepEqual(await t.balances(),['100.00','100.00'])
+    })
+  }
+}
+
+test('dos reversiones concurrentes producen una sola devolución', async () => {
+  const t = await prepararReversion('CORRIENTE','AHORRO')
+  const respuestas = await Promise.all([t.revertir(),t.revertir()])
+  assert.deepEqual(respuestas.map(r=>r.status).sort(),[200,400])
+  assert.deepEqual(await t.balances(),['100.00','100.00'])
+  assert.equal((await t.movimientos()).length,4)
+  assert.equal(await t.historial(),'REVERTIDA')
+})
+
+test('un error al marcar REVERTIDA revierte los dos movimientos, saldos y estado', async () => {
+  const t = await prepararReversion('AHORRO','CORRIENTE')
+  const previo = await t.movimientos()
+  await pool.query("ALTER TABLE transferencias ADD CONSTRAINT fallo_al_revertir CHECK (estado <> 'REVERTIDA') NOT VALID")
+  try {
+    assert.equal((await t.revertir()).status,500)
+    assert.equal(await t.historial(),'COMPLETADA')
+    assert.deepEqual(await t.movimientos(),previo)
+    assert.deepEqual(await t.balances(),['82.75','117.25'])
+  } finally {
+    await pool.query('ALTER TABLE transferencias DROP CONSTRAINT fallo_al_revertir')
+  }
+  assert.equal((await t.revertir()).status,200)
+  assert.deepEqual(await t.balances(),['100.00','100.00'])
+})

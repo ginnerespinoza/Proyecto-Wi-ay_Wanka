@@ -302,9 +302,13 @@ const actualizarEstado = async (req, res) => {
   if (!uuidRe.test(String(id)))
     return res.status(400).json({ error: 'ID inválido' })
 
-  const client = await pool.connect()
+  let client
+  let falloRollback
+  let enTransaccion = false
   try {
+    client = await pool.connect()
     await client.query('BEGIN')
+    enTransaccion = true
 
     const t = await client.query('SELECT * FROM transferencias WHERE id = $1 FOR UPDATE', [id])
     if (!t.rows[0]) {
@@ -405,6 +409,17 @@ const actualizarEstado = async (req, res) => {
          req.usuario.id]
       )
 
+      // Conciliar los dos saldos persistidos antes de confirmar la devolución.
+      const { rows: [saldos] } = await client.query(
+        `SELECT o.saldo AS origen, d.saldo AS destino
+           FROM ${tablaOrigen} o, ${tablaDestino} d
+          WHERE o.id=$1 AND d.id=$2 AND o.saldo=$3::numeric+$5::numeric
+            AND d.saldo=$4::numeric-$5::numeric`,
+        [transfer.cuenta_origen_id, transfer.cuenta_destino_id,
+         origen.rows[0].saldo, destino.rows[0].saldo, transfer.monto]
+      )
+      if (!saldos) throw new Error('Los saldos no concilian con la reversión')
+
       // Actualizar estado
       await client.query(
         'UPDATE transferencias SET estado = $1 WHERE id = $2',
@@ -412,11 +427,12 @@ const actualizarEstado = async (req, res) => {
       )
 
       await client.query('COMMIT')
+      enTransaccion = false
 
       // Notificaciones
       try {
         for (const cuentaId of [transfer.cuenta_origen_id, transfer.cuenta_destino_id]) {
-          const userNotif = await pool.query(
+          const userNotif = await client.query(
             `SELECT u.id FROM cuentas_ahorro ca
              JOIN socios s ON s.id = ca.socio_id
              JOIN usuarios u ON u.id = s.usuario_id
@@ -430,7 +446,7 @@ const actualizarEstado = async (req, res) => {
           )
           if (userNotif.rows[0]) {
             const esOrigen = cuentaId === transfer.cuenta_origen_id
-            await pool.query(
+            await client.query(
               `INSERT INTO notificaciones (usuario_id, tipo, titulo, mensaje, url_accion)
                VALUES ($1, $2, $3, $4, '/cliente')`,
               [userNotif.rows[0].id,
@@ -450,8 +466,8 @@ const actualizarEstado = async (req, res) => {
         mensaje: 'Transferencia revertida correctamente',
         referencia: transfer.referencia,
         monto,
-        saldo_origen: saldoOrigen + monto,
-        saldo_destino: saldoDestino - monto
+        saldo_origen: Number(saldos.origen),
+        saldo_destino: Number(saldos.destino)
       })
       return
     }
@@ -469,11 +485,12 @@ const actualizarEstado = async (req, res) => {
       )
 
       await client.query('COMMIT')
+      enTransaccion = false
 
       // Notificaciones
       try {
         for (const cuentaId of [transfer.cuenta_origen_id, transfer.cuenta_destino_id]) {
-          const userNotif = await pool.query(
+          const userNotif = await client.query(
             `SELECT u.id FROM cuentas_ahorro ca
              JOIN socios s ON s.id = ca.socio_id
              JOIN usuarios u ON u.id = s.usuario_id
@@ -486,7 +503,7 @@ const actualizarEstado = async (req, res) => {
             [cuentaId]
           )
           if (userNotif.rows[0]) {
-            await pool.query(
+            await client.query(
               `INSERT INTO notificaciones (usuario_id, tipo, titulo, mensaje, url_accion)
                VALUES ($1, 'ADVERTENCIA', 'Transferencia fallida',
                        $2, '/cliente')`,
@@ -499,16 +516,19 @@ const actualizarEstado = async (req, res) => {
         console.error('Error al crear notificaciones de fallida:', notifErr.message)
       }
 
-      const actualizada = await pool.query('SELECT * FROM transferencias WHERE id = $1', [id])
+      const actualizada = await client.query('SELECT * FROM transferencias WHERE id = $1', [id])
       res.json(actualizada.rows[0])
       return
     }
   } catch (err) {
-    await client.query('ROLLBACK')
+    if (enTransaccion) {
+      try { await client.query('ROLLBACK') }
+      catch (error) { falloRollback = error; console.error('Error al deshacer la transacción:', error) }
+    }
     console.error(err)
     res.status(500).json({ error: 'Error al actualizar estado de transferencia' })
   } finally {
-    client.release()
+    client?.release(falloRollback)
   }
 }
 

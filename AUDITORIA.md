@@ -2,6 +2,24 @@
 
 **Base examinada:** 7ff0913, copia local asociada a ginnerespinoza/Proyecto-Wi-ay_Wanka. 14 de diciembre de 2026. Proyecto académico con una interfaz y una API sustanciales. La evidencia permite presentar diseño e implementación en un portafolio. El uso con datos o fondos reales requiere corregir la autorización, reproducir el esquema y probar la integridad de los movimientos.
 
+## R01 · Reversión contable verificada en PostgreSQL 16.13
+
+En la versión 2, con dos cuentas sintéticas de 100.00 y una transferencia de 17.25, la API confirmó la reversión y el historial indicó REVERTIDA. Los saldos siguieron en 82.75 y 117.25. El controlador insertaba los dos movimientos REVERSION, pero el disparador de 0001_base.sql ignoraba ese código.
+
+La migración backend/migrations/0003_reversion.sql aplica el débito al receptor y el crédito al emisor original, y contrasta los saldos anterior y posterior de cada asiento. Los instaladores instalar.sql y actualizar_legacy.sql incorporan la versión 3. Para una base ya en versión 2, aplicar desde la raíz con una cuenta de migraciones:
+
+~~~powershell
+psql -X -1 -v ON_ERROR_STOP=1 -d NOMBRE_DE_LA_BASE -f backend/migrations/0003_reversion.sql
+~~~
+
+El controlador transferenciasController.js bloquea la transferencia y ambas cuentas, comprueba en PostgreSQL las dos variaciones exactas y registra el estado en la misma transacción. Un segundo intento encuentra la transferencia revertida. Un fallo antes del commit revierte estado, saldos y diario.
+
+**Evidencia local.** Pasaron las 7 pruebas unitarias/de controlador. Las 17 pruebas HTTP pasaron tanto tras actualizar una base v2 creada desde 458f1ec como en una instalación limpia. backend/test/integracion.test.js cubre las cuatro combinaciones de cuentas, la devolución única bajo concurrencia y el rollback ante un error posterior a ambos asientos. backend/test/esquema.sql comprueba la versión instalada. Se usaron datos sintéticos. Los errores de restricción provocados por las pruebas de rollback son esperados.
+
+**Despliegue e historial.** Aplicar la migración antes de desplegar el controlador. La migración preserva el diario histórico. Las operaciones marcadas REVERTIDA bajo la versión anterior requieren conciliación individual con sus movimientos y saldos posteriores antes de autorizar cualquier ajuste. Las pruebas verificaron commits y rollbacks en PostgreSQL, sin simular un fallo físico de almacenamiento.
+
+**Dependencias de revisión.** La rama contable parte de privacidad y sesiones (458f1ec), que ya incluye seguridad financiera (d0e1e19). Revisar el cambio contable contra 458f1ec. Una PR hacia develop incluirá los cambios de las ramas anteriores hasta que se integren. La publicación remota y los checks de CI deben contrastarse con el SHA final.
+
 ## Revisión para integrar en develop
 
 **Decisión sobre d0e1e19:** solicitar cambios. La rama financiera sigue separada de develop (7ff0913). La comparación comprende nueve commits. GitHub no anunció referencias de PR y su API de Actions devolvió cero ejecuciones para ese SHA en la consulta de esta revisión.

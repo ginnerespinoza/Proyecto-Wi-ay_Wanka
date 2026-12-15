@@ -17,4 +17,5 @@ CREATE TABLE public.version_esquema (
 );
 INSERT INTO public.version_esquema (version) VALUES (1);
 \ir 0002_sesiones.sql
+\ir 0003_reversion.sql
 COMMIT;
