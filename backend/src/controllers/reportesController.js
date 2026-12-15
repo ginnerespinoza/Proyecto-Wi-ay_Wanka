@@ -15,9 +15,9 @@ const reportePrestamos = async (req, res) => {
          p.monto, p.tasa_interes*100 AS tasa_pct, p.num_cuotas, p.monto_cuota,
          p.total_interes, p.total_pagar, p.fecha_desembolso, p.fecha_fin_estimada,
          ep.codigo AS estado,
-         COUNT(c.id) FILTER (WHERE ec.codigo='PAGADO')   AS cuotas_pagadas,
-         COUNT(c.id) FILTER (WHERE ec.codigo='PENDIENTE') AS cuotas_pendientes,
-         COUNT(c.id) FILTER (WHERE ec.codigo='VENCIDO')  AS cuotas_vencidas,
+         COUNT(DISTINCT c.id) FILTER (WHERE ec.codigo='PAGADO')   AS cuotas_pagadas,
+         COUNT(DISTINCT c.id) FILTER (WHERE ec.codigo='PENDIENTE') AS cuotas_pendientes,
+         COUNT(DISTINCT c.id) FILTER (WHERE ec.codigo='VENCIDO')  AS cuotas_vencidas,
          COALESCE(SUM(pc.monto_pagado),0) AS total_cobrado
        FROM prestamos p
        JOIN socios s ON s.id=p.socio_id

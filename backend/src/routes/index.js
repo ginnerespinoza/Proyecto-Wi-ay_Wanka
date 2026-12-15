@@ -115,10 +115,10 @@ router.get ('/auditoria',                   verificarToken, staff, auditoria.lis
 router.post('/chat/consultar',              verificarToken, staff, chat.consultar)
 
 // ── REPORTES ─────────────────────────────────────────────────
-router.get ('/reportes/general',            verificarToken, reportes.resumenGeneral)
-router.get ('/reportes/prestamos',          verificarToken, reportes.reportePrestamos)
-router.get ('/reportes/aportaciones',       verificarToken, reportes.reporteAportaciones)
-router.get ('/reportes/alertas',            verificarToken, reportes.alertasCuotas)
-router.get ('/reportes/amortizacion/:id',   verificarToken, reportes.tablaAmortizacion)
+router.get ('/reportes/general',            verificarToken, staff, reportes.resumenGeneral)
+router.get ('/reportes/prestamos',          verificarToken, staff, reportes.reportePrestamos)
+router.get ('/reportes/aportaciones',       verificarToken, staff, reportes.reporteAportaciones)
+router.get ('/reportes/alertas',            verificarToken, staff, reportes.alertasCuotas)
+router.get ('/reportes/amortizacion/:id',   verificarToken, staff, reportes.tablaAmortizacion)
 
 module.exports = router
