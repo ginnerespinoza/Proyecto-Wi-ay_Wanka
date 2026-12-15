@@ -10,18 +10,18 @@ const transferir = async (req, res) => {
     monto, descripcion
   } = req.body
 
-  if (!cuenta_origen_id || !uuidRe.test(String(cuenta_origen_id)))
+  if (typeof cuenta_origen_id !== 'string' || !uuidRe.test(cuenta_origen_id))
     return res.status(400).json({ error: 'Cuenta origen inválida' })
-  if (!cuenta_destino_id || !uuidRe.test(String(cuenta_destino_id)))
+  if (typeof cuenta_destino_id !== 'string' || !uuidRe.test(cuenta_destino_id))
     return res.status(400).json({ error: 'Cuenta destino inválida' })
-  if (String(cuenta_origen_id).toLowerCase() === String(cuenta_destino_id).toLowerCase())
+  if (cuenta_origen_id.toLowerCase() === cuenta_destino_id.toLowerCase())
     return res.status(400).json({ error: 'Las cuentas origen y destino no pueden ser la misma' })
-  if (!['AHORRO', 'CORRIENTE'].includes(String(tipo_origen).toUpperCase()))
+  if (typeof tipo_origen !== 'string' || !['AHORRO', 'CORRIENTE'].includes(tipo_origen.toUpperCase()))
     return res.status(400).json({ error: 'Tipo de cuenta origen inválido' })
-  if (!['AHORRO', 'CORRIENTE'].includes(String(tipo_destino).toUpperCase()))
+  if (typeof tipo_destino !== 'string' || !['AHORRO', 'CORRIENTE'].includes(tipo_destino.toUpperCase()))
     return res.status(400).json({ error: 'Tipo de cuenta destino inválido' })
 
-  const importe = String(monto ?? '').trim()
+  const importe = ['string', 'number'].includes(typeof monto) ? String(monto).trim() : ''
   const m = /^\d+(?:\.\d{1,2})?$/.test(importe) ? Number(importe) : NaN
   if (!Number.isFinite(m) || m <= 0 || m > 999999999.99)
     return res.status(400).json({ error: 'Monto inválido' })
@@ -33,8 +33,10 @@ const transferir = async (req, res) => {
   const tablaOrigen = tipoOrigen === 'AHORRO' ? 'cuentas_ahorro' : 'cuentas_corriente'
   const tablaDestino = tipoDestino === 'AHORRO' ? 'cuentas_ahorro' : 'cuentas_corriente'
 
-  const client = await pool.connect()
+  let client
+  let errorDeConexion
   try {
+    client = await pool.connect()
     await client.query('BEGIN')
 
     // Bloquear cuentas en orden consistente para evitar deadlock
@@ -171,11 +173,14 @@ const transferir = async (req, res) => {
       saldo_destino: saldoDestinoAntes + m
     })
   } catch (err) {
-    await client.query('ROLLBACK')
+    if (client) {
+      try { await client.query('ROLLBACK') }
+      catch (error) { errorDeConexion = error }
+    }
     console.error(err)
     res.status(500).json({ error: 'Error al realizar transferencia' })
   } finally {
-    client.release()
+    client?.release(errorDeConexion)
   }
 }
 
