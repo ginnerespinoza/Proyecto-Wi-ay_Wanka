@@ -2,6 +2,34 @@
 
 **Base examinada:** 7ff0913, copia local asociada a ginnerespinoza/Proyecto-Wi-ay_Wanka. 14 de diciembre de 2026. Proyecto académico con una interfaz y una API sustanciales. La evidencia permite presentar diseño e implementación en un portafolio. El uso con datos o fondos reales requiere corregir la autorización, reproducir el esquema y probar la integridad de los movimientos.
 
+## Revisión para integrar en develop
+
+**Decisión sobre d0e1e19:** solicitar cambios. La rama financiera sigue separada de develop (7ff0913). La comparación comprende nueve commits. GitHub no anunció referencias de PR y su API de Actions devolvió cero ejecuciones para ese SHA en la consulta de esta revisión.
+
+| Commit | Alcance revisado | Resultado |
+|---|---|---|
+| 94b4560 | Diagnóstico y guía inicial | Evidencia histórica; distinguirla de los resultados posteriores. |
+| 94045e3 | Titularidad y alcance de transferencias | Identidad verificada y decisión dentro de la transacción. El personal conserva la operación delegada. |
+| 5052995 | Reportes, préstamos y pagos | El middleware restringe reportes globales y el bloqueo de la cuota serializa pagos concurrentes. Number acepta entradas vacías como cero en el campo tasa; definir el contrato de formularios. |
+| 34ba994 | Esquema y separación del DDL | Bloqueo financiero R01 en la función que actualiza saldos. |
+| ca9506d | Validaciones y pruebas de controlador | Rechaza UUID equivalentes y montos inválidos; prueba negativa de autorización con pool simulado. |
+| ab08703 | Migración, integración y workflow | PostgreSQL efímero y permisos de lectura en CI. Falta el caso de reversión de negocio. Validar actualización sobre una copia de la versión histórica antes del despliegue. |
+| daccb3e | Documentación y verificación | Instalación nueva separada de la actualización. El verificador compara puntas mediante SHA. |
+| 706c6cc | Diagnóstico de remotos | Un remoto ausente impide declarar sincronización. |
+| d0e1e19 | Evidencia de integración | 7 pruebas de controlador y 7 HTTP aprobadas en la rama publicada. Una ejecución local no acredita un check en GitHub. |
+
+**R01 · alta · integridad contable.** En backend/src/controllers/transferenciasController.js, las dos inserciones del flujo de reversión usan REVERSION (líneas 388 y 401 de d0e1e19). El controlador marca la transferencia REVERTIDA en la misma transacción. En backend/migrations/0001_base.sql:87, la función trg_actualizar_saldo_cuenta solo trata depósitos, ingresos, retiros, egresos y transferencias. En una instalación desde cero, una reversión puede registrar movimientos y confirmar el estado sin devolver los fondos. La revisión siguió ambas escrituras hasta el disparador; las 14 pruebas anteriores no ejecutaban este caso. Corregir mediante migración versionada en la línea financiera y probar envío, reversión, saldos por cuenta, diario y rechazo de una segunda reversión. Repetir con cuentas de ambos tipos antes de abrir la PR financiera.
+
+### Rama de privacidad y sesiones
+
+**Evidencia local:** 7 pruebas unitarias/de controlador y 11 pruebas HTTP aprobadas con PostgreSQL 16, 0 fallidas. Los cuatro casos adicionales cubren expiración del bloqueo, baja administrativa, retiro y restauración de rol, cambio de permisos del rol y contenido del cuerpo enviado a Gemini simulado. GitHub y GitLab anunciaron los mismos SHA para develop y fix/seguridad-financiera durante la revisión. La ejecución y publicación de esta nueva rama deben verificarse independientemente.
+
+- **A07, riesgo alto.** El mensaje del operador y las filas con nombres, códigos y DNI podían viajar juntos a Gemini. Ahora el backend identifica al socio localmente, selecciona temas financieros y transmite alias por consulta. Restituye nombres en la respuesta dentro del servidor. El proveedor aún procesa importes y fechas; la seudonimización no elimina el riesgo de reidentificación. Las preguntas fuera del vocabulario financiero reciben un resumen más general.
+- **A04, riesgo medio.** El estado BLOQUEADO evitaba que un usuario se recuperara al expirar el plazo. La actualización condicional reinicia el contador solo para ese estado y un vencimiento cumplido. Una baja administrativa permanece inactiva.
+- **A03, riesgo alto.** Un JWT emitido antes de retirar un rol podía conservar permisos hasta su vencimiento. PostgreSQL incrementa version_sesion al modificar roles del usuario, contraseña o estado. El middleware exige una versión vigente, cuenta activa y rol actual. Una sesión emitida antes de esta migración requiere un nuevo login. El control añade una consulta a PostgreSQL por solicitud autenticada. Las operaciones en curso pueden terminar con la autorización ya evaluada.
+- **Arquitectura.** Los controladores financieros siguen acoplados a pg. El pool compartido y las transacciones explícitas son adecuados para el tamaño actual. La comprobación común de sesión evita repetir decisiones en controladores y registro opcional; la proyección privada queda aislada del adaptador de Gemini. Las invariantes contables abarcan API y disparadores, de modo que requieren pruebas sobre PostgreSQL. Las credenciales de pruebas, los usuarios y los saldos son sintéticos.
+- **Orden de entrega.** La rama de privacidad parte del SHA financiero para conservar sus protecciones. Integrar primero la corrección financiera revisada en develop; después actualizar la rama de privacidad, repetir las pruebas y abrir su propia PR. Promover a test y main solo con revisión y autorización. Verificar cada SHA contra origin y gitlab.
+
 ## Seguimiento en fix/seguridad-financiera
 
 Esta sección actualiza el diagnóstico histórico de 7ff0913 que sigue a continuación. La revisión de los cambios se dirige a develop.

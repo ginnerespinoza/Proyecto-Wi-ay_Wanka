@@ -1,3 +1,4 @@
+const { consultaPrivada } = require('../services/consultaPrivada')
 const { generarContexto } = require('../services/financialContext')
 const { generarRespuesta } = require('../services/aiService')
 
@@ -9,6 +10,7 @@ const consultar = async (req, res) => {
   try {
     const contexto = await generarContexto(mensaje)
 
+    const privada = consultaPrivada(mensaje, contexto)
     const sistema = `
 Eres un asistente financiero del sistema WIÑAY WANKA para personal autorizado (administradores y operadores).
 Respondes en español, de forma clara, breve y profesional.
@@ -22,11 +24,11 @@ Reglas:
 - Sé concreto: usa listas cortas o viñetas si hay varios datos.
 
 CONTEXTO FINANCIERO:
-${JSON.stringify(contexto, null, 2)}
+${JSON.stringify(privada.contexto, null, 2)}
 `.trim()
 
-    const respuesta = await generarRespuesta({ sistema, mensaje })
-    res.json({ respuesta })
+    const respuesta = await generarRespuesta({ sistema, mensaje: privada.pregunta })
+    res.json({ respuesta: privada.restaurar(respuesta) })
   } catch (err) {
     if (err.codigo === 'SIN_API_KEY') {
       return res.status(500).json({ error: 'El asistente no está configurado: define GEMINI_API_KEY en backend/.env' })

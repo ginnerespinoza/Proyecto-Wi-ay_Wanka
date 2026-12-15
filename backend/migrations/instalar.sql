@@ -16,4 +16,5 @@ CREATE TABLE public.version_esquema (
   aplicada_en timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO public.version_esquema (version) VALUES (1);
+\ir 0002_sesiones.sql
 COMMIT;

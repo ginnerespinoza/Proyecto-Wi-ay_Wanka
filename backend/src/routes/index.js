@@ -19,7 +19,7 @@ const auditoria     = require('../controllers/auditoriaController')
 const chat          = require('../controllers/chatController')
 
 // ── AUTH ─────────────────────────────────────────────────────
-router.post('/auth/login',                  opcionalToken, auth.login)
+router.post('/auth/login',                  auth.login)
 router.get ('/auth/perfil',                 verificarToken, auth.perfil)
 router.put ('/auth/perfil',                 verificarToken, auth.actualizarPerfil)
 router.post('/auth/cambiar-password',       verificarToken, auth.cambiarPassword)

@@ -23,7 +23,8 @@ async function usuario(alias, rol) {
     'INSERT INTO usuarios(nombre,apellido,correo,password_hash) VALUES ($1,$1,$2,$3) RETURNING id',
     [alias, correo, hash])
   if (rol) await pool.query('INSERT INTO usuarios_roles(usuario_id,rol_id) SELECT $1,id FROM roles WHERE codigo=$2', [u.id, rol])
-  return { id: u.id, correo, password, token: jwt.sign({ id: u.id, rol: rol?.toLowerCase() }, process.env.JWT_SECRET) }
+  const {rows:[sesion]} = await pool.query('SELECT version_sesion FROM usuarios WHERE id=$1',[u.id])
+  return { id: u.id, correo, password, token: jwt.sign({ id: u.id, version:sesion.version_sesion, rol: rol?.toLowerCase() }, process.env.JWT_SECRET) }
 }
 async function socio(u, codigo) {
   const { rows } = await pool.query('INSERT INTO socios(usuario_id,codigo,nombres,apellidos,dni) VALUES ($1,$2,$2,$2,$2) RETURNING id', [u.id,codigo])
@@ -101,4 +102,52 @@ test('pagos simultáneos no superan el monto de la cuota', async () => {
   const resultados = await Promise.all([pago(),pago()])
   assert.deepEqual(resultados.map(r=>r.status).sort(),[200,400])
   assert.equal((await pool.query('SELECT sum(monto_pagado)::int AS total FROM pagos_cuota')).rows[0].total,70)
+})
+
+test('bloqueo temporal caduca y la baja administrativa permanece', async () => {
+  const u = await usuario('temporal','SOCIO')
+  const login = password => api('/auth/login',null,{email:u.correo,password})
+  for(let i=0;i<5;i++) assert.equal((await login('incorrecta')).status,401)
+  assert.equal((await login(u.password)).status,403)
+  await pool.query("UPDATE usuarios SET bloqueado_hasta=now()-interval '1 minute' WHERE id=$1",[u.id])
+  assert.equal((await login(u.password)).status,200)
+  await pool.query("UPDATE usuarios SET estado_id=(SELECT id FROM estados_generales WHERE codigo='INACTIVO'), bloqueado_hasta=now()-interval '1 minute' WHERE id=$1",[u.id])
+  assert.equal((await login(u.password)).status,403)
+})
+
+test('retirar y restaurar el rol no rehabilita la sesión anterior', async () => {
+  const u = await usuario('sesion','OPERADOR')
+  const login = async () => (await (await api('/auth/login',null,{email:u.correo,password:u.password})).json()).token
+  u.token = await login()
+  assert.equal((await api('/reportes/prestamos',u)).status,200)
+  await pool.query('DELETE FROM usuarios_roles WHERE usuario_id=$1',[u.id])
+  await pool.query("INSERT INTO usuarios_roles(usuario_id,rol_id) SELECT $1,id FROM roles WHERE codigo='OPERADOR'",[u.id])
+  assert.equal((await api('/reportes/prestamos',u)).status,401)
+  assert.equal((await api('/auth/registro',u,{})).status,401)
+  u.token = await login()
+  assert.equal((await api('/reportes/prestamos',u)).status,200)
+})
+
+test('el chat resuelve al socio localmente sin compartir sus identificadores',async t=>{
+  const original=global.fetch
+  let enviado
+  t.mock.method(global,'fetch',(url,opts)=>{
+    if (!String(url).startsWith('https://generativelanguage.googleapis.com/')) return original(url,opts)
+    enviado=opts.body
+    return Response.json({candidates:[{content:{parts:[{text:'Resumen de [Socio 1]'}]}}]})
+  })
+  process.env.GEMINI_API_KEY='solo-prueba'
+  const r=await api('/chat/consultar',operador,{mensaje:'Préstamos de 00000001, contacto falso@example.invalid'})
+  assert.equal(r.status,200)
+  assert.ok(enviado.includes('socio_consultado'))
+  for(const privado of ['00000001','falso@example.invalid',titular.id,prestamo]) assert.ok(!enviado.includes(privado))
+  assert.match((await r.json()).respuesta,/00000001/)
+})
+
+test('cambiar permisos del rol invalida sus sesiones activas', async () => {
+  const u = await usuario('permiso','OPERADOR')
+  assert.equal((await api('/reportes/prestamos',u)).status,200)
+  const {rows:[p]}=await pool.query("INSERT INTO permisos(codigo,nombre,modulo,accion) VALUES ('TEST_LECTURA','Sintético','prueba','VER') RETURNING id")
+  await pool.query("INSERT INTO roles_permisos(rol_id,permiso_id) SELECT id,$1 FROM roles WHERE codigo='OPERADOR'",[p.id])
+  assert.equal((await api('/reportes/prestamos',u)).status,401)
 })

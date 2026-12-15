@@ -1,6 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { randomBytes } = require('node:crypto')
+const pool = require('../src/db/pool')
 const jwt = require('jsonwebtoken')
 const { verificarToken, staff } = require('../src/middleware/auth')
 const { simularCuota } = require('../src/controllers/prestamosController')
@@ -10,15 +11,16 @@ function respuesta() {
   return { codigo:200, status(n) { this.codigo=n; return this }, json(valor) { this.valor=valor } }
 }
 
-test('firma y expiración del token se validan antes de aceptar la identidad', () => {
+test('firma y expiración del token se validan antes de aceptar la identidad', async t => {
+  t.mock.method(pool,'query',async () => ({rowCount:1}))
   process.env.JWT_SECRET = randomBytes(32).toString('hex')
-  const valido = jwt.sign({ rol:'socio' }, process.env.JWT_SECRET)
+  const valido = jwt.sign({ rol:'socio', version:1 }, process.env.JWT_SECRET)
   const vencido = jwt.sign({ exp:1 }, process.env.JWT_SECRET)
   for (const [token, autorizado] of [[valido,true],[vencido,false],['invalido',false]]) {
     const req = { headers:{ authorization:'Bearer '+token } }
     const res = respuesta()
     let paso = false
-    verificarToken(req,res,()=>{ paso=true })
+    await verificarToken(req,res,()=>{ paso=true })
     assert.equal(paso,autorizado)
     if (autorizado) assert.equal(req.usuario.rol,'socio')
     else assert.equal(res.codigo,403)

@@ -62,3 +62,7 @@ GitHub es el origen principal. Desarrolla en ramas de trabajo y solicita integra
 ### Verificar los commits en ambos servidores
 
 Desde publicacion-github, ejecuta `pwsh -File scripts/verificar-remotos.ps1` después de publicar cada rama. Compara su SHA local con las referencias anunciadas en vivo por origin (GitHub) y gitlab. Devuelve error si falta el remoto, si una rama tiene cambios distintos o si la red falla. Un SHA local o una referencia almacenada anteriormente no acredita una publicación. Abre la PR hacia develop y espera el resultado del flujo Verificar Wiñay Wanka antes de promover a test. La promoción final a main requiere autorización.
+
+### Actualización de sesiones
+
+La instalación nueva incluye la migración 0002. Para una base en versión 1, aplica `psql -X -v ON_ERROR_STOP=1 -1 -d winay_desarrollo -f backend/migrations/0002_sesiones.sql` con la identidad de migraciones antes de iniciar la nueva API. Los usuarios deben volver a entrar después del cambio. El asistente financiero interpreta localmente las referencias a socios y utiliza alias para las consultas al proveedor.
