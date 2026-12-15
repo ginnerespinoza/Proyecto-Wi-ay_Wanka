@@ -13,7 +13,7 @@ try {
     $env:PGPASSWORD = [guid]::NewGuid().ToString('N')
     $pwfile = Join-Path $root 'clave-temporal'
     Set-Content -LiteralPath $pwfile -Value $env:PGPASSWORD -Encoding ascii
-    Invoke-Pg initdb @('-D',$data,'-U','wwtester','-A','scram-sha-256',"--pwfile=$pwfile",'-E','UTF8','--no-locale','--no-sync')
+    Invoke-Pg initdb @('-D',$data,'-U','wwtester','-A','scram-sha-256',"--pwfile=$pwfile",'-E','UTF8','--no-locale','--no-sync','--set=max_connections=10','--set=shared_buffers=400kB')
     Remove-Item -LiteralPath $pwfile
     $port = Get-Random -Minimum 49152 -Maximum 65000
     Invoke-Pg pg_ctl @('-D',$data,'-l',(Join-Path $root 'postgres.log'),'-o',"-h 127.0.0.1 -p $port",'-w','start')
