@@ -5,7 +5,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Rama no válida' }
 $local = git rev-parse --verify "refs/heads/$Rama"
 if ($LASTEXITCODE -ne 0) { throw "Falta la rama local $Rama" }
 $pendientes = @()
+$configurados = @(git remote)
 foreach ($remoto in 'origin','gitlab') {
+    if ($remoto -notin $configurados) {
+        $pendientes += "$remoto sin configurar"
+        continue
+    }
     $fila = git ls-remote --exit-code --heads $remoto "refs/heads/$Rama"
     if ($LASTEXITCODE -ne 0 -or !$fila) {
         $pendientes += "$remoto sin verificación"
