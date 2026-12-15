@@ -2,6 +2,23 @@
 
 **Base examinada:** 7ff0913, copia local asociada a ginnerespinoza/Proyecto-Wi-ay_Wanka. 14 de diciembre de 2026. Proyecto académico con una interfaz y una API sustanciales. La evidencia permite presentar diseño e implementación en un portafolio. El uso con datos o fondos reales requiere corregir la autorización, reproducir el esquema y probar la integridad de los movimientos.
 
+## Seguimiento en fix/seguridad-financiera
+
+Esta sección actualiza el diagnóstico histórico de 7ff0913 que sigue a continuación. La revisión de los cambios se dirige a develop.
+
+| Hallazgo | Modificación y evidencia posterior |
+|---|---|
+| A01 | El débito aplica un predicado de titularidad en la lectura del origen bajo bloqueo. El historial y el detalle se limitan a participantes para socios. Los usuarios de personal conservan operaciones de oficina. Un caso con pool simulado comprueba identidad, reversión y ausencia de escrituras ante origen fuera de alcance. |
+| A02 y A09 | Las cinco rutas de reportes aplican autenticación y personal. El listado y detalle de préstamos filtran por socio en SQL. El reporte cuenta cuotas distintas al agregar pagos. |
+| A03 | Login deniega usuarios sin rol reconocido. La revocación inmediata de JWT emitidos antes de un cambio de permisos queda pendiente. |
+| A05 | La consulta de pago bloquea la fila de la cuota antes de calcular el saldo pendiente. Falta confirmar el caso de concurrencia por HTTP. |
+| A06 | Instalación transaccional de 29 tablas de dominio más el registro de versión. El esquema inicial incluye catálogos y omite filas de usuarios, socios y operaciones. El pool ya no modifica el esquema. Hay actualización explícita para bases compatibles. |
+| A10 | Siete pruebas unitarias y de controlador aprobadas. Siete casos de integración HTTP escritos y pendientes de ejecución. CI configurada para una PR con PostgreSQL 16 desechable. |
+
+**Verificación ejecutada.** PostgreSQL 16 en modo monousuario aplicó el contenido SQL del instalador sobre un clúster vacío. Se comprobó la versión, la ausencia de datos personales iniciales, la generación de dos cuotas y la conservación del saldo entre una cuenta de ahorro y otra corriente. La actualización de compatibilidad se ejecutó sobre ese esquema de prueba y repitió las comprobaciones. Hace falta validarla con una copia anonimizada de una instalación antigua. La primera ejecución detectó que los catálogos con identidad requerían OVERRIDING SYSTEM VALUE; se corrigió y repitió. El frontend compiló con dependencias locales y fuentes comprobadas por hash.
+
+**Limitaciones.** La ejecución integral inició un servidor PostgreSQL temporal, pero Windows denegó la conexión TCP a loopback antes de crear la base. El caso HTTP de rollback y el de pagos simultáneos quedan para CI o ejecución local fuera de esta sesión. No se probaron navegadores ni se midió cobertura. A04, A07, A08 y la verificación de rotación de secretos siguen abiertos. Extender la revisión de titularidad a los demás módulos que aceptan identificadores de socio o cuenta.
+
 ## Alcance, método y madurez
 
 Se inventariaron los 74 archivos versionados, los manifiestos, lockfiles, ramas, rutas, SQL y las dependencias entre interfaz, API y persistencia. La lectura detallada se concentró en autenticación, reportes, pagos, transferencias y chat. Esta revisión estática y las comprobaciones puntuales no certifican todo el sistema. El historial publicado contiene un commit de importación y no permite atribuir a una persona todos los módulos.
