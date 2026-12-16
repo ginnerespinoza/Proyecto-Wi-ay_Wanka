@@ -46,6 +46,7 @@ async function saldos() {
   return (await pool.query('SELECT saldo::float8 AS saldo FROM cuentas_ahorro WHERE id IN ($1,$2) ORDER BY numero_cuenta',[origen,destino])).rows.map(r => r.saldo)
 }
 before(async () => {
+  await pool.query(`INSERT INTO roles_permisos(rol_id,permiso_id) SELECT r.id,p.id FROM roles r CROSS JOIN permisos p WHERE r.codigo='OPERADOR' ON CONFLICT DO NOTHING`)
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM usuarios')).rows[0].n, 0)
   titular = await usuario('titular','SOCIO')
   otro = await usuario('otro','SOCIO')
@@ -254,4 +255,85 @@ test('un error al marcar REVERTIDA revierte los dos movimientos, saldos y estado
   }
   assert.equal((await t.revertir()).status,200)
   assert.deepEqual(await t.balances(),['100.00','100.00'])
+})
+
+test('alcance de recursos por sesión, titular y permiso efectivo', async () => {
+  const { rows: [s] } = await pool.query('SELECT id FROM socios WHERE usuario_id=$1',[titular.id])
+  const { rows: [c] } = await pool.query(
+    "INSERT INTO cuentas_corriente(socio_id,numero_cuenta,saldo,estado_id) SELECT $1,$2,100,id FROM estados_generales WHERE codigo='ACTIVO' RETURNING id",
+    [s.id,randomUUID().slice(0,15)])
+  const autorizado = await usuario('lector-pruebas','OPERADOR')
+  const restringido = await usuario('sin-permisos','ADMINISTRADOR')
+  const rutas = [
+    ['/cuentas-ahorro/',origen,''], ['/cuentas-ahorro/',origen,'/extracto'],
+    ['/cuentas-corriente/',c.id,''], ['/cuentas-corriente/',c.id,'/extracto'],
+    ['/socios/',s.id,''], ['/socios/',s.id,'/resumen'],
+    ['/cuentas-ahorro/socio/',s.id,''], ['/cuentas-corriente/socio/',s.id,''],
+    ['/tarjetas/socio/',s.id,''], ['/prestamos/',prestamo,'']
+  ]
+  for (const [base,id,sufijo] of rutas) {
+    const ruta = base + id + sufijo
+    for (const [persona,estado] of [[titular,200],[otro,404],[autorizado,200],[restringido,403],[null,401]]) {
+      assert.equal((await api(ruta,persona)).status,estado,ruta)
+    }
+    assert.equal((await api(base+randomUUID()+sufijo,titular)).status,404)
+    assert.equal((await api(ruta+'?usuario_id='+titular.id+'&socio_id='+s.id,otro)).status,404)
+  }
+  await pool.query("DELETE FROM roles_permisos WHERE rol_id=(SELECT id FROM roles WHERE codigo='OPERADOR') AND permiso_id=(SELECT id FROM permisos WHERE codigo='AHORRO_VER')")
+  assert.equal((await api('/cuentas-ahorro/'+origen,autorizado)).status,401)
+  const sinLectura = await usuario('operador-sin-lectura','OPERADOR')
+  assert.equal((await api('/cuentas-ahorro/'+origen,sinLectura)).status,403)
+})
+
+test('el cliente HTTP inicia sesión y consulta su cuenta con el token recibido', async () => {
+  const {default: cliente} = await import('../../frontend/src/services/api.js')
+  const valores = new Map()
+  const storage = {getItem:k=>valores.get(k) || null, setItem:(k,v)=>valores.set(k,v),removeItem:k=>valores.delete(k)}
+  const anterior = Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:storage})
+  try {
+    const login = await cliente.post('/auth/login',{email:titular.correo,password:titular.password},{baseURL:url,proxy:false})
+    storage.setItem('ww_token',login.data.token)
+    const {data} = await cliente.get('/cuentas-ahorro/'+origen,{baseURL:url,proxy:false})
+    assert.equal(data.id,origen)
+  } finally {
+    if (anterior) Object.defineProperty(globalThis,'localStorage',anterior)
+    else delete globalThis.localStorage
+  }
+})
+
+test('las rutas financieras comprueban autenticación y permiso antes del controlador', async () => {
+  const personal = await usuario('sin-acceso-global','ADMINISTRADOR')
+  const router = require('../src/routes')
+  const modulos = new Set(['socios','cuentas-ahorro','cuentas-corriente','aportaciones','prestamos','solicitudes','transferencias','tarjetas','ahorro-kids','reportes','caja-chica','chat','auditoria'])
+  for (const {route} of router.stack) {
+    if (!route || !modulos.has(route.path.split('/')[1])) continue
+    const method = Object.keys(route.methods)[0].toUpperCase()
+    const path = route.path.replace(/:\w+/g,randomUUID())
+    for (const [headers,esperado] of [[{},401],[{Authorization:'Bearer '+personal.token},403]]) {
+      assert.equal((await fetch(url+path,{method,headers})).status,esperado,method+' '+route.path)
+    }
+  }
+})
+
+test('colecciones y filtros mantienen el alcance del socio', async () => {
+  const {rows:[s]} = await pool.query('SELECT id FROM socios WHERE usuario_id=$1',[titular.id])
+  const kids = await pool.query("INSERT INTO ahorro_kids(socio_id,nombre_menor,estado_id) SELECT $1,'Menor ficticio',id FROM estados_generales WHERE codigo='ACTIVO' RETURNING id",[s.id])
+  const ruta = '/ahorro-kids/'+kids.rows[0].id
+  assert.equal((await api(ruta+'/historial',titular)).status,200)
+  assert.equal((await api(ruta+'/historial',otro)).status,404)
+  assert.equal((await api(ruta+'/depositar',otro,{monto:1,descripcion:'Prueba'})).status,404)
+  assert.equal((await (await api('/ahorro-kids',otro)).json()).length,0)
+  assert.deepEqual((await (await api('/socios',otro)).json()).map(f=>f.usuario_id),[otro.id])
+  assert.deepEqual(await (await api('/aportaciones?socio_id='+s.id,otro)).json(),[])
+  assert.equal((await api('/caja-chica',otro)).status,403)
+})
+
+test('el permiso de abrir cuentas no autoriza depósitos ni retiros', async () => {
+  await pool.query("INSERT INTO roles_permisos SELECT r.id,p.id FROM roles r CROSS JOIN permisos p WHERE r.codigo='ADMINISTRADOR' AND p.codigo='AHORRO_CREAR' ON CONFLICT DO NOTHING")
+  const apertura = await usuario('solo-apertura','ADMINISTRADOR')
+  for (const accion of ['depositar','retirar']) {
+    const respuesta = await api('/cuentas-ahorro/'+origen+'/'+accion,apertura,{monto:1})
+    assert.equal(respuesta.status,403)
+  }
 })

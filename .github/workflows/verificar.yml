@@ -41,3 +41,13 @@ jobs:
       - run: psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U wwtester -d ww_pruebas -f backend/test/esquema.sql
       - run: node --test backend/test/integracion.test.js
       - run: npm run build --prefix frontend
+      - run: node --test frontend/test/sesion.test.mjs
+  dependencias:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm audit --prefix backend --audit-level=high
+      - run: npm audit --prefix frontend --audit-level=high
