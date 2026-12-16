@@ -2,6 +2,28 @@
 
 **Base examinada:** 7ff0913, copia local asociada a ginnerespinoza/Proyecto-Wi-ay_Wanka. 14 de diciembre de 2026. Proyecto académico con una interfaz y una API sustanciales. La evidencia permite presentar diseño e implementación en un portafolio. El uso con datos o fondos reales requiere corregir la autorización, reproducir el esquema y probar la integridad de los movimientos.
 
+## Revisión de titularidad y dependencias · 16 de diciembre de 2026
+
+Base 4fc5086. La matriz de diez rutas cubre al titular, segundo socio, personal autorizado, personal sin permiso, usuario anónimo, ID inexistente, filtros manipulados y revocación. El middleware alcance.js comprueba el permiso en PostgreSQL y comparte una instantánea de lectura con los controladores que recuperan el recurso. Las colecciones se filtran por la identidad autenticada. El perfil refleja el rol activo. El interceptor conserva la sesión en 403 y limpia el token inválido en 401. La base v4 registra 37 capacidades sin asignaciones globales. Abrir una cuenta, recibir depósitos, retirar fondos y registrar pagos requieren permisos específicos.
+
+**Evidencia de Windows.** npm ci en backend y frontend instaló las versiones de los lockfiles. Para el frontend hubo que apartar el directorio previo de dependencias después de un EPERM. Node 24.14.1, PostgreSQL 16, datos sintéticos. Pasaron 7 pruebas unitarias con npm test --prefix backend, 22 HTTP en instalación limpia, las mismas 22 tras instalar v3 desde 4fc5086 y aplicar 0004 con psql -1, y una del interceptor con node --test frontend/test/sesion.test.mjs. Total: 52 ejecuciones satisfactorias. Una asociación de rol y permiso insertada en v3 persistió en v4. El cliente Axios inició sesión y recuperó la cuenta propia usando el token emitido por Express. npm run build --prefix frontend compiló 223 módulos. Se probó el nuevo control que deniega depósitos y retiros al personal que solo puede abrir cuentas.
+
+**Dependencias.** npm audit inicial: backend 2 críticas, 3 altas, 6 moderadas; frontend 10 altas, 5 moderadas y 1 baja. Con los lockfiles finales: backend 2 moderadas (nodemon y minimatch en desarrollo); frontend 0. npm audit --audit-level=high es el umbral del job de CI. bcrypt 6 mantiene la interfaz hash/compare y elimina la cadena de instalación con node-pre-gyp y tar. Express sigue en 4.x; se actualizó su cadena de procesamiento HTTP. Vite 7 y plugin-react 5 usan configuración ESM. React Router 6.30.6 seguía afectado; con 7.18.7 se mantiene BrowserRouter declarativo en React 18. Estos resultados corresponden a la fecha y a las versiones auditadas.
+
+| Componente o cadena | Riesgo y cambio |
+|---|---|
+| bcrypt 5.1.1 → 6.0.0 | Construcción/instalación. Se retiran @mapbox/node-pre-gyp, tar, glob y rimraf de esa cadena. |
+| Express 4.22.1 → 4.22.3 | En ejecución, proxy-addr 2.0.7 → 2.0.8 y body-parser 1.20.4 → 1.20.9, junto con su dependencia qs. |
+| nodemon → minimatch | Herramienta de recarga de desarrollo. Mantener fuera de producción con npm ci --omit=dev en backend y revisar un parche compatible. |
+| Axios 1.15.0 → 1.22.0 | Cliente HTTP y adaptador Node con form-data 4.0.7 y follow-redirects 1.16.3. |
+| React Router DOM 6.30.3 → 7.18.7; Zod 4.4.3 → 4.6.7 | Navegación y validación del frontend. |
+| Vite 5.4.21 → 7.3.8; plugin-react 4.7.0 → 5.2.0 | Servidor de desarrollo y compilación. Se actualizaron esbuild, Babel, PostCSS, browserslist, nanoid, source-map-js y dependencias auxiliares. |
+
+**Alcance de seguridad.** Como referencias se usaron OWASP Top 10:2025 A01 y ASVS para controles de autorización, sesión y validación. Las consultas de titularidad parametrizan IDs; las tablas de recursos se seleccionan mediante un mapa interno. El depósito infantil bloquea el recurso y valida el alcance dentro de la transacción, y devuelve un error genérico ante un fallo de base. Las pruebas verifican rollback y reversiones concurrentes. CORS está limitado al origen de desarrollo; desplegar la interfaz y /api bajo el mismo origen. La publicación requiere configurar permisos explícitos de personal y conciliar reversiones históricas anteriores a v3 según el procedimiento de este informe. Esta revisión no acredita conformidad completa con ASVS. Referencias: https://owasp.org/Top10/2025/A01_2025-Broken_Access_Control/ y https://owasp.org/www-project-application-security-verification-standard/
+
+**Integración.** PR propuesta desde fix/autorizacion-titularidad hacia develop. La rama acumula las correcciones financieras, de privacidad y contables. Validar ambos SHA remotos, los jobs de GitHub Actions sobre la revisión publicada y la matriz de permisos antes de aprobar. En caso de incidencia, restringir las operaciones afectadas y corregir la asignación o el servicio hacia adelante; preservar el catálogo y el diario. El resumen de las ejecuciones locales no confirma el pipeline remoto. El tamaño del bundle y las dos alertas moderadas de desarrollo quedan para seguimiento.
+
+
 ## Decisión de integración del 15 de diciembre de 2026
 
 **Solicitar cambios antes de abrir la PR a develop.** Se revisó el SHA funcional 91ed8a7 contra 7ff0913. Hay 11 commits solo en la rama de corrección, 26 archivos afectados y cero commits exclusivos de develop. La base común es la punta de develop y git diff --check pasó. La serie incorpora, en orden, la auditoría, seguridad financiera (d0e1e19), privacidad y sesiones (458f1ec) e integridad contable. Repetir la comparación si avanza develop.

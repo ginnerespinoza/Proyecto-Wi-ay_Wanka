@@ -66,3 +66,37 @@ Desde publicacion-github, ejecuta `pwsh -File scripts/verificar-remotos.ps1` des
 ### Actualización de sesiones
 
 La instalación nueva incluye la migración 0002. Para una base en versión 1, aplica `psql -X -v ON_ERROR_STOP=1 -1 -d winay_desarrollo -f backend/migrations/0002_sesiones.sql` con la identidad de migraciones antes de iniciar la nueva API. Los usuarios deben volver a entrar después del cambio. El asistente financiero interpreta localmente las referencias a socios y utiliza alias para las consultas al proveedor.
+
+
+### Desplegar autorización por titularidad (v4)
+
+Usar Node 22.12 o superior dentro de la línea 22 de CI, o Node 24. Instalar con npm ci en backend y frontend utilizando los lockfiles versionados. bcrypt 6 conserva hash/compare; el frontend usa React Router 7 en modo declarativo con React 18 y Vite 7 con configuración ESM.
+
+En una instalación limpia, el instalador incluye el catálogo de permisos. Si la base ya está en v3, aplicar la nueva migración con el usuario de despliegue antes de activar la API:
+
+```powershell
+psql -X -1 -v ON_ERROR_STOP=1 -d winay_desarrollo -f backend/migrations/0004_permisos.sql
+```
+
+La migración registra capacidades por operación y conserva las asociaciones existentes. Para ADMINISTRADOR y OPERADOR, acordar las funciones autorizadas y asignarlas explícitamente en roles_permisos. Por ejemplo, AHORRO_VER permite leer cuentas de ahorro; SOCIOS_RESUMEN permite consultar el resumen integral y REPORTES_VER permite acceder a reportes globales. Revisar esos dos últimos permisos por separado. Crear cuentas, depositar y retirar requieren permisos distintos; registrar pagos usa PRESTAMOS_COBRAR. El rol SOCIO consulta sus propios recursos a través de su relación con socios.usuario_id. Mantener las asignaciones masivas de los fixtures exclusivamente en las bases de pruebas.
+
+Verificar las asignaciones efectivas con una cuenta de lectura:
+
+```sql
+SELECT r.codigo AS rol, p.codigo AS permiso
+FROM roles r
+LEFT JOIN roles_permisos rp ON rp.rol_id = r.id
+LEFT JOIN permisos p ON p.id = rp.permiso_id
+ORDER BY r.codigo, p.codigo;
+```
+
+Los cambios en permisos invalidan las sesiones afectadas. Volver a iniciar sesión con usuarios de prueba y comprobar una lectura permitida y una denegada. Un 403 mantiene la sesión. Para ejecutar las pruebas en Windows desde la raíz, instalar primero las dependencias de ambos paquetes y ejecutar:
+
+```powershell
+npm.cmd --prefix backend test
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File backend/test/integracion.ps1 -PgBin "C:/Program Files/PostgreSQL/16/bin"
+node --test frontend/test/sesion.test.mjs
+npm.cmd --prefix frontend run build
+```
+
+Resguardar la base y las asignaciones antes del despliegue. Ante un fallo de autorización, restringir temporalmente las operaciones afectadas y corregir la asociación específica o la versión de la API. Volver a una API anterior puede exponer recursos ajenos. La migración de permisos no requiere ajustar saldos ni asientos.
