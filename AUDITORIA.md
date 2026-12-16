@@ -2,6 +2,57 @@
 
 **Base examinada:** 7ff0913, copia local asociada a ginnerespinoza/Proyecto-Wi-ay_Wanka. 14 de diciembre de 2026. Proyecto académico con una interfaz y una API sustanciales. La evidencia permite presentar diseño e implementación en un portafolio. El uso con datos o fondos reales requiere corregir la autorización, reproducir el esquema y probar la integridad de los movimientos.
 
+## Decisión de integración del 15 de diciembre de 2026
+
+**Solicitar cambios antes de abrir la PR a develop.** Se revisó el SHA funcional 91ed8a7 contra 7ff0913. Hay 11 commits solo en la rama de corrección, 26 archivos afectados y cero commits exclusivos de develop. La base común es la punta de develop y git diff --check pasó. La serie incorpora, en orden, la auditoría, seguridad financiera (d0e1e19), privacidad y sesiones (458f1ec) e integridad contable. Repetir la comparación si avanza develop.
+
+**Bloqueo de autorización.** En backend/src/routes/index.js, las lecturas de detalle y extracto de cuentas de ahorro y corriente, y el resumen financiero de un socio, requieren una sesión. En cuentasAhorroController.js, cuentasCorrienteController.js y sociosController.js, las consultas correspondientes filtran por el identificador solicitado y omiten la relación con el usuario autenticado. El resumen incluye préstamos y cuotas. Son rutas preexistentes en develop. La protección del reporte global y de las rutas específicas de préstamos deja estas vías pendientes. Incorporar la comprobación de titularidad en la consulta, conservar el alcance explícito del personal y verificar con dos socios sintéticos los accesos permitidos y denegados en cada vía. Revisar las demás lecturas por socio bajo el mismo criterio. Hallazgo de inspección estática.
+
+**Arquitectura y despliegue.** Express concentra autenticación y roles en middleware; los controladores conservan consultas SQL y reglas de dominio. PostgreSQL impone la atomicidad y concilia los movimientos de reversión. La autorización por recurso está dispersa. Conviene compartir las reglas de alcance entre los controladores. Extraer el acceso a datos cuando ayude a evitar divergencias. Las notificaciones son posteriores al commit y pueden fallar independientemente. En producción, servir /api mediante proxy bajo el mismo origen que el frontend o configurar explícitamente los orígenes autorizados. El proxy de Vite solo está configurado para desarrollo. Migrar con un usuario DDL antes de desplegar el backend. La base histórica sin versionar requiere ensayo en una copia representativa.
+
+**Validación del SHA.** Pasaron 7/7 pruebas de reglas y controladores y 17/17 HTTP en instalación limpia de PostgreSQL 16. Incluyen sesiones revocadas, reportes de personal, préstamos, chat con proveedor simulado, transferencias, devoluciones concurrentes y rollback. La corrida v2 → v3 registrada en la revisión anterior del mismo SHA pasó 17/17. Se compiló el frontend con Vite 5.4.21 (193 módulos) usando dependencias locales de una copia con lockfile idéntico; npm ci sin red carecía de un paquete en caché. Se verificaron el HTML (200) y la respuesta de Express para una ruta protegida a través del proxy real de Vite (401). Falta una prueba de navegación completa desde login hasta una operación financiera. El frontend solo declara scripts de desarrollo, compilación y vista previa. El interceptor de frontend/src/services/api.js borra la sesión tanto en 401 como en 403. Una denegación por rol puede expulsar a un usuario con sesión válida. Distinguir falta de permiso de sesión caducada antes de promover a test y comprobar ambos recorridos en navegador. La advertencia por el tamaño del paquete JS es opcional.
+
+**CI y remotos.** La API de GitHub devolvió cero ejecuciones para el SHA funcional y ninguna PR abierta a develop en la consulta. El workflow escucha pull_request a develop, test o main y workflow_dispatch. Un push ordinario a fix/integridad-contable no lo activa. La definición instala los dos lockfiles con Node 22, usa PostgreSQL 16 con health check, credenciales sintéticas, API en loopback y ejecuta esquema, pruebas HTTP y build. El job cubre la instalación limpia; conviene añadir la ruta de actualización. Para el flujo solicitado basta abrir la PR tras levantar el bloqueo y comprobar el check sobre su revisión vigente. No se obtuvo evidencia de CI verde. Ambos servidores anunciaron 91ed8a7 para la rama revisada y 7ff0913 para develop.
+
+### Conciliación histórica en solo lectura
+
+Ejecutar el siguiente reporte sobre una copia o réplica controlada con un rol de lectura. Devuelve una fila por lado de cada transferencia revertida, incluso si faltan asientos. La fecha de la versión 3 aproxima el corte: confirmar el despliegue efectivo por base, especialmente en restauraciones. Marcar también las referencias sin fecha o con duplicados. El monto por sí solo no identifica una transferencia.
+
+~~~sql
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+WITH lados AS (
+    SELECT t.referencia, t.monto, l.*, t.tipo_origen, t.cuenta_origen_id,
+           (SELECT aplicada_en FROM version_esquema WHERE version = 3) AS corte
+      FROM transferencias t
+      CROSS JOIN LATERAL (VALUES
+          (t.tipo_origen, t.cuenta_origen_id, 1),
+          (t.tipo_destino, t.cuenta_destino_id, -1)
+      ) AS l(tipo, cuenta, signo)
+     WHERE t.estado = 'REVERTIDA'
+)
+SELECT l.referencia, l.tipo, l.cuenta, l.signo, l.monto, l.corte,
+       count(m.id) AS asientos_reversion,
+       min(m.creado_en) AS primer_asiento,
+       count(*) FILTER (WHERE tm.codigo = 'REVERSION'
+             AND m.monto = l.monto
+             AND m.saldo_posterior - m.saldo_anterior = l.signo * l.monto
+             AND ((l.signo = 1 AND m.cuenta_destino_id IS NULL)
+               OR (l.signo = -1 AND m.cuenta_destino_id = l.cuenta_origen_id
+                                AND m.tipo_cuenta_destino = l.tipo_origen))) AS asientos_conformes
+  FROM lados l
+  LEFT JOIN movimientos_cuenta m ON m.referencia = 'REV-' || l.referencia
+       AND m.cuenta_id = l.cuenta AND m.tipo_cuenta = l.tipo
+  LEFT JOIN tipos_movimiento tm ON tm.id = m.tipo_mov_id
+ GROUP BY l.referencia, l.tipo, l.cuenta, l.signo, l.monto, l.corte
+ ORDER BY l.referencia, l.signo;
+COMMIT;
+~~~
+
+Por referencia, cotejar también los dos movimientos originales TRANSFERENCIA, con signos opuestos a los de devolución y los mismos importes, tipos y cuentas. Buscar por separado asientos REV- huérfanos, en una cuenta inesperada o sin transferencia REVERTIDA. Un par de asientos formalmente correcto podía coexistir con saldos erróneos en v2. Para cada cuenta reconstruir desde un saldo de apertura respaldado, sumando los movimientos efectivos y separando los ajustes ya autorizados. Comparar el saldo calculado tras cada asiento con el saldo anterior del siguiente y el cierre con cuentas_ahorro.saldo o cuentas_corriente.saldo en la misma instantánea. Si hay fechas empatadas o falta respaldo del orden, clasificar el caso como indeterminado. Exportar a CSV de acceso restringido con referencia, cuenta, fecha, delta esperado, delta observado y evidencia. Someter diferencias a revisión contable. Un ajuste autorizado debe ser un nuevo asiento compensatorio identificado, aprobado y registrado dentro de una transacción, preservando los asientos históricos.
+
+**Plan de reversión del despliegue.** Antes del despliegue, conservar respaldo y probar su restauración. Si falla la migración transaccional, detener el despliegue e inspeccionar la versión efectiva. Si el error aparece después de habilitar tráfico, suspender escrituras financieras y conciliar las operaciones posteriores. Mantener el disparador corregido y los controles de sesión. Priorizar una corrección compatible hacia adelante; restaurar a un punto anterior requiere identificar y recuperar las operaciones posteriores y obtener autorización. Tras resolver el bloqueo, abrir una PR a develop, revisar el check remoto y promover con PR separadas hacia test y main con aprobación.
+
+
 ## R01 · Reversión contable verificada en PostgreSQL 16.13
 
 En la versión 2, con dos cuentas sintéticas de 100.00 y una transferencia de 17.25, la API confirmó la reversión y el historial indicó REVERTIDA. Los saldos siguieron en 82.75 y 117.25. El controlador insertaba los dos movimientos REVERSION, pero el disparador de 0001_base.sql ignoraba ese código.
