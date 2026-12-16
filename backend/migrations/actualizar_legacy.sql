@@ -9,4 +9,5 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS baja_en timestamptz;
 \ir 2026_add_fallida_transferencias.sql
 \ir 0002_sesiones.sql
 \ir 0003_reversion.sql
+\ir 0004_permisos.sql
 COMMIT;

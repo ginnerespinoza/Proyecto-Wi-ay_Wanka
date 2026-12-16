@@ -11,7 +11,7 @@ BEGIN
     IF (SELECT count(*) FROM usuarios) <> 0 OR (SELECT count(*) FROM socios) <> 0 THEN
         RAISE EXCEPTION 'Se esperaba una base sin datos personales';
     END IF;
-    IF (SELECT max(version) FROM version_esquema) IS DISTINCT FROM 3 THEN
+    IF (SELECT max(version) FROM version_esquema) IS DISTINCT FROM 4 THEN
         RAISE EXCEPTION 'Versión de esquema inesperada';
     END IF;
     INSERT INTO socios(codigo,nombres,apellidos,dni) VALUES ('TEST','Prueba','Local','00000001') RETURNING id INTO socio;

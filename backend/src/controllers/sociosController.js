@@ -23,15 +23,15 @@ const listar = async (req, res) => {
     const r = await pool.query(
       `SELECT s.*, eg.codigo AS estado FROM socios s
        JOIN estados_generales eg ON eg.id = s.estado_id
-       ORDER BY s.apellidos, s.nombres`
+       WHERE ($1::boolean OR s.usuario_id=$2) ORDER BY s.apellidos, s.nombres`, [req.usuario.rol !== 'socio', req.usuario.id]
     )
     res.json(r.rows)
   } catch { res.status(500).json({ error: 'Error al listar socios' }) }
 }
 
-const obtener = async (req, res) => {
+const obtener = async (req, res, lector) => {
   try {
-    const r = await pool.query(
+    const r = await lector.query(
       `SELECT s.*, eg.codigo AS estado FROM socios s
        JOIN estados_generales eg ON eg.id = s.estado_id
        WHERE s.id=$1`, [req.params.id]
@@ -110,10 +110,10 @@ const actualizar = async (req, res) => {
   }
 }
 
-const resumenFinanciero = async (req, res) => {
+const resumenFinanciero = async (req, res, lector) => {
   try {
-    const r = await pool.query('SELECT * FROM v_estado_financiero_socio WHERE socio_id=$1', [req.params.id])
-    const prestamos = await pool.query(
+    const r = await lector.query('SELECT * FROM v_estado_financiero_socio WHERE socio_id=$1', [req.params.id])
+    const prestamos = await lector.query(
       `SELECT p.*, ep.codigo AS estado,
          COUNT(c.id) FILTER (WHERE ec.codigo='VENCIDO') AS cuotas_vencidas,
          COUNT(c.id) FILTER (WHERE ec.codigo='PENDIENTE') AS cuotas_pendientes,
@@ -124,11 +124,11 @@ const resumenFinanciero = async (req, res) => {
        LEFT JOIN estados_cuota ec ON ec.id=c.estado_id
        WHERE p.socio_id=$1 GROUP BY p.id,ep.codigo ORDER BY p.creado_en DESC`, [req.params.id]
     )
-    const aportaciones = await pool.query(
+    const aportaciones = await lector.query(
       `SELECT COUNT(*) AS total_pagos, COALESCE(SUM(monto),0) AS total_monto
        FROM aportaciones WHERE socio_id=$1 AND anio=EXTRACT(YEAR FROM NOW())`, [req.params.id]
     )
-    const ahorro = await pool.query(
+    const ahorro = await lector.query(
       `SELECT ak.*, eg.codigo AS estado FROM ahorro_kids ak
        JOIN estados_generales eg ON eg.id=ak.estado_id
        WHERE ak.socio_id=$1 AND eg.codigo='ACTIVO'`, [req.params.id]

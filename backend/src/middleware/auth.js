@@ -10,7 +10,7 @@ const verificarToken = async (req, res, next) => {
   try {
     identidad = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] })
   } catch {
-    return res.status(403).json({ error: 'Sesión inválida' })
+    return res.status(401).json({ error: 'Sesión inválida' })
   }
   if (!Number.isInteger(identidad.version)) return res.status(401).json({ error: 'Renueve su sesión' })
   try {

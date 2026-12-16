@@ -145,7 +145,7 @@ const perfil = async (req, res) => {
     )
     if (!r.rows[0]) return res.status(404).json({ error: 'No encontrado' })
     const u = r.rows[0]
-    res.json({ ...u, rol: u.roles?.find(x => x && x !== 'null')?.toLowerCase() || 'operador' })
+    res.json({ ...u, rol: req.usuario.rol })
   } catch { res.status(500).json({ error: 'Error al obtener perfil' }) }
 }
 

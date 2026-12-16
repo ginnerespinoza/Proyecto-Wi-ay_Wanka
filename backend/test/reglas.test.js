@@ -23,7 +23,7 @@ test('firma y expiración del token se validan antes de aceptar la identidad', a
     await verificarToken(req,res,()=>{ paso=true })
     assert.equal(paso,autorizado)
     if (autorizado) assert.equal(req.usuario.rol,'socio')
-    else assert.equal(res.codigo,403)
+    else assert.equal(res.codigo,401)
   }
 })
 
