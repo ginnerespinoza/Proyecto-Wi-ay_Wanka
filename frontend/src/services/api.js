@@ -8,14 +8,21 @@ api.interceptors.request.use(cfg => {
   return cfg
 })
 
+let redirigiendo = false
 api.interceptors.response.use(r => r, err => {
-  if (err.response?.status === 401 || err.response?.status === 403) {
-    const url = window.location.pathname
-    if (!url.includes('/login')) {
-      localStorage.removeItem('ww_token')
-      localStorage.removeItem('ww_usuario')
-      window.location.href = '/login'
+  const token = localStorage.getItem('ww_token')
+  if (err.response?.status === 401 && token &&
+      err.config?.headers?.Authorization === 'Bearer ' + token &&
+      err.config?.url !== '/auth/login') {
+    localStorage.removeItem('ww_token')
+    localStorage.removeItem('ww_usuario')
+    if (!redirigiendo && window.location.pathname !== '/login') {
+      redirigiendo = true
+      window.location.replace('/login')
     }
+  }
+  if (err.response?.status === 403 && err.config?.url !== '/auth/login') {
+    window.dispatchEvent(new Event('ww-acceso-denegado'))
   }
   return Promise.reject(err)
 })

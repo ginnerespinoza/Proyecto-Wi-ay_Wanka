@@ -15,9 +15,12 @@ export function AuthProvider({ children }) {
     if (token) {
       authApi.perfil()
         .then(r => { setUsuario(r.data); localStorage.setItem('ww_usuario', JSON.stringify(r.data)) })
-        .catch(() => { localStorage.removeItem('ww_token'); localStorage.removeItem('ww_usuario'); setUsuario(null) })
+        .catch(err => {
+          if (err.response?.status === 401 && !localStorage.getItem('ww_token')) setUsuario(null)
+        })
         .finally(() => setCargando(false))
     } else {
+      setUsuario(null)
       setCargando(false)
     }
   }, [])
