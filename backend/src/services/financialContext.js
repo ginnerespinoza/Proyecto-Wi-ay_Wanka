@@ -77,8 +77,8 @@ async function identificarSocio(mensaje) {
 
 async function contextoPorSocio(socioId) {
   const estado = await pool.query(
-    'SELECT * FROM v_estado_financiero_socio WHERE socio_id=$1', [socioId]
-  )
+    'SELECT prestamos_activos, total_prestamos_activos, ahorro_kids_saldo FROM v_estado_financiero_socio WHERE socio_id=$1', [socioId])
+
   const prestamos = await pool.query(
     `SELECT p.id, p.monto, p.monto_cuota, p.num_cuotas, p.tasa_interes*100 AS tasa_pct,
        p.fecha_desembolso, ep.codigo AS estado,
@@ -135,7 +135,6 @@ async function generarContexto(mensaje) {
     contexto.socio_consultado = {
       codigo: socio.codigo,
       nombre: `${socio.nombres} ${socio.apellidos}`,
-      dni: socio.dni,
       ...(await contextoPorSocio(socio.id)),
     }
   }

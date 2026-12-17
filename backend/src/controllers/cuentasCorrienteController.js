@@ -18,11 +18,11 @@ const listar = async (req, res) => {
   }
 }
 
-const obtener = async (req, res) => {
+const obtener = async (req, res, lector) => {
   if (!uuidRe.test(String(req.params.id)))
     return res.status(400).json({ error: 'ID inválido' })
   try {
-    const r = await pool.query(
+    const r = await lector.query(
       `SELECT cc.*, s.nombres, s.apellidos, s.codigo AS codigo_socio, s.dni,
               eg.codigo AS estado_codigo
        FROM cuentas_corriente cc
@@ -39,11 +39,11 @@ const obtener = async (req, res) => {
   }
 }
 
-const obtenerPorSocio = async (req, res) => {
+const obtenerPorSocio = async (req, res, lector) => {
   if (!uuidRe.test(String(req.params.socioId)))
     return res.status(400).json({ error: 'ID de socio inválido' })
   try {
-    const r = await pool.query(
+    const r = await lector.query(
       `SELECT cc.*, eg.codigo AS estado_codigo
        FROM cuentas_corriente cc
        JOIN estados_generales eg ON eg.id = cc.estado_id
@@ -229,7 +229,7 @@ const retirar = async (req, res) => {
   }
 }
 
-const extracto = async (req, res) => {
+const extracto = async (req, res, lector) => {
   if (!uuidRe.test(String(req.params.id)))
     return res.status(400).json({ error: 'ID inválido' })
   try {
@@ -240,7 +240,7 @@ const extracto = async (req, res) => {
     if (hasta) { params.push(hasta); q += ` AND creado_en <= $${params.length}` }
     q += ` ORDER BY creado_en DESC LIMIT $${params.length + 1}`
     params.push(Math.min(parseInt(limit, 10) || 50, 200))
-    const r = await pool.query(q, params)
+    const r = await lector.query(q, params)
     res.json(r.rows)
   } catch (err) {
     console.error(err)

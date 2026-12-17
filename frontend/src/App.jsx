@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from './context/AuthContext'
 import { NotificationProvider } from './context/NotificationContext'
@@ -44,12 +45,23 @@ function Spinner() {
   )
 }
 
+function AvisoDePermisos() {
+  const [visible, mostrar] = useState(false)
+  useEffect(() => {
+    const denegado = () => mostrar(true)
+    window.addEventListener('ww-acceso-denegado', denegado)
+    return () => window.removeEventListener('ww-acceso-denegado', denegado)
+  }, [])
+  return visible && <div role="alert">Acceso denegado para esta operación. <button onClick={() => mostrar(false)}>Cerrar</button></div>
+}
+
 export default function App() {
   const { usuario } = useAuth()
   const isStaff = usuario?.rol === 'administrador' || usuario?.rol === 'operador'
 
   return (
     <NotificationProvider>
+      <AvisoDePermisos />
       <Routes>
         <Route path="/login" element={
           usuario ? <Navigate to={isStaff ? '/admin' : '/cliente'} replace /> : <Login />

@@ -7,7 +7,7 @@ const listar = async (req, res) => {
        FROM ahorro_kids ak
        JOIN estados_generales eg ON eg.id=ak.estado_id
        JOIN socios s ON s.id=ak.socio_id
-       WHERE eg.codigo='ACTIVO' ORDER BY s.apellidos`
+       WHERE eg.codigo='ACTIVO' AND ($1::boolean OR s.usuario_id=$2) ORDER BY s.apellidos`, [req.usuario.rol !== 'socio',req.usuario.id]
     )
     res.json(r.rows)
   } catch { res.status(500).json({ error: 'Error al listar ahorros' }) }
@@ -44,7 +44,7 @@ const depositar = async (req, res) => {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    const ex = await client.query('SELECT id FROM ahorro_kids WHERE id=$1', [req.params.id])
+    const ex = await client.query(`SELECT ak.id FROM ahorro_kids ak JOIN socios s ON s.id=ak.socio_id WHERE ak.id=$1 AND ($2::boolean OR s.usuario_id=$3) FOR UPDATE OF ak,s`, [req.params.id,req.usuario.rol !== 'socio',req.usuario.id])
     if (!ex.rows[0]) {
       await client.query('ROLLBACK')
       return res.status(404).json({ error: 'Cuenta no encontrada' })
@@ -61,13 +61,14 @@ const depositar = async (req, res) => {
     res.json({ movimiento: mov.rows[0], saldo_actual: ahorro.rows[0].saldo })
   } catch (err) {
     await client.query('ROLLBACK')
-    res.status(400).json({ error: err.message || 'Error al registrar depósito' })
+    console.error('Error al registrar depósito de ahorro infantil', err.code)
+    res.status(500).json({ error: 'Error al registrar depósito' })
   } finally { client.release() }
 }
 
-const historial = async (req, res) => {
+const historial = async (req, res, lector) => {
   try {
-    const r = await pool.query(
+    const r = await lector.query(
       `SELECT ma.*, tm.codigo AS tipo_codigo, tm.nombre AS tipo_nombre
        FROM movimientos_ahorro ma
        JOIN tipos_movimiento tm ON tm.id=ma.tipo_id

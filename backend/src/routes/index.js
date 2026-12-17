@@ -1,3 +1,4 @@
+const { permisoPersonal, titular } = require('../middleware/alcance')
 const express = require('express')
 const router = express.Router()
 const { verificarToken, soloAdministrador, staff, opcionalToken } = require('../middleware/auth')
@@ -19,7 +20,7 @@ const auditoria     = require('../controllers/auditoriaController')
 const chat          = require('../controllers/chatController')
 
 // ── AUTH ─────────────────────────────────────────────────────
-router.post('/auth/login',                  opcionalToken, auth.login)
+router.post('/auth/login',                  auth.login)
 router.get ('/auth/perfil',                 verificarToken, auth.perfil)
 router.put ('/auth/perfil',                 verificarToken, auth.actualizarPerfil)
 router.post('/auth/cambiar-password',       verificarToken, auth.cambiarPassword)
@@ -30,76 +31,76 @@ router.put ('/auth/usuarios/:id',           verificarToken, soloAdministrador, a
 router.patch('/auth/usuarios/:id/estado',   verificarToken, soloAdministrador, auth.cambiarEstadoUsuario)
 
 // ── SOCIOS ───────────────────────────────────────────────────
-router.get ('/socios/candidatos-cuenta',    verificarToken, staff, socios.listarCandidatosCuenta)
-router.get ('/socios',                      verificarToken, socios.listar)
-router.get ('/socios/:id',                  verificarToken, socios.obtener)
-router.post('/socios',                      verificarToken, staff, socios.crear)
-router.put ('/socios/:id',                  verificarToken, staff, socios.actualizar)
-router.get ('/socios/:id/resumen',          verificarToken, socios.resumenFinanciero)
+router.get('/socios/candidatos-cuenta', verificarToken, staff, permisoPersonal('SOCIOS_VER'), socios.listarCandidatosCuenta)
+router.get('/socios', verificarToken, permisoPersonal('SOCIOS_VER'), socios.listar)
+router.get('/socios/:id', verificarToken, permisoPersonal('SOCIOS_VER'), titular('socio', 'id', socios.obtener))
+router.post('/socios', verificarToken, staff, permisoPersonal('SOCIOS_CREAR'), socios.crear)
+router.put('/socios/:id', verificarToken, staff, permisoPersonal('SOCIOS_EDITAR'), socios.actualizar)
+router.get('/socios/:id/resumen', verificarToken, permisoPersonal('SOCIOS_RESUMEN'), titular('socio', 'id', socios.resumenFinanciero))
 
 // ── PRÉSTAMOS ────────────────────────────────────────────────
-router.get ('/prestamos/simular',           verificarToken, prestamos.simularCuota)
-router.get ('/prestamos',                   verificarToken, prestamos.listar)
-router.get ('/prestamos/:id',               verificarToken, prestamos.obtener)
-router.post('/prestamos',                   verificarToken, staff, prestamos.crear)
-router.post('/prestamos/pago',              verificarToken, staff, prestamos.registrarPago)
+router.get('/prestamos/simular', verificarToken, permisoPersonal('PRESTAMOS_VER'), prestamos.simularCuota)
+router.get('/prestamos', verificarToken, permisoPersonal('PRESTAMOS_VER'), prestamos.listar)
+router.get('/prestamos/:id', verificarToken, permisoPersonal('PRESTAMOS_VER'), prestamos.obtener)
+router.post('/prestamos', verificarToken, staff, permisoPersonal('PRESTAMOS_CREAR'), prestamos.crear)
+router.post('/prestamos/pago', verificarToken, staff, permisoPersonal('PRESTAMOS_COBRAR'), prestamos.registrarPago)
 
 // ── SOLICITUDES DE PRÉSTAMO ──────────────────────────────────
-router.get ('/solicitudes',                 verificarToken, solicitudes.listar)
-router.post('/solicitudes',                 verificarToken, solicitudes.crear)
-router.patch('/solicitudes/:id/revisar',    verificarToken, staff, solicitudes.revisar)
+router.get('/solicitudes', verificarToken, permisoPersonal('SOLICITUDES_VER'), solicitudes.listar)
+router.post('/solicitudes', verificarToken, permisoPersonal('SOLICITUDES_CREAR'), solicitudes.crear)
+router.patch('/solicitudes/:id/revisar', verificarToken, staff, permisoPersonal('SOLICITUDES_EDITAR'), solicitudes.revisar)
 
 // ── APORTACIONES ─────────────────────────────────────────────
-router.get ('/aportaciones',                verificarToken, aportaciones.listar)
-router.post('/aportaciones',                verificarToken, staff, aportaciones.crear)
-router.get ('/aportaciones/resumen/:anio',  verificarToken, aportaciones.resumenAnual)
+router.get('/aportaciones', verificarToken, permisoPersonal('APORTACIONES_VER'), aportaciones.listar)
+router.post('/aportaciones', verificarToken, staff, permisoPersonal('APORTACIONES_CREAR'), aportaciones.crear)
+router.get('/aportaciones/resumen/:anio', verificarToken, permisoPersonal('APORTACIONES_VER'), aportaciones.resumenAnual)
 
 // ── AHORRO KIDS ──────────────────────────────────────────────
-router.get ('/ahorro-kids',                 verificarToken, ahorroKids.listar)
-router.post('/ahorro-kids',                 verificarToken, staff, ahorroKids.crear)
-router.post('/ahorro-kids/:id/depositar',   verificarToken, ahorroKids.depositar)
-router.get ('/ahorro-kids/:id/historial',   verificarToken, ahorroKids.historial)
+router.get('/ahorro-kids', verificarToken, permisoPersonal('AHORRO_KIDS_VER'), ahorroKids.listar)
+router.post('/ahorro-kids', verificarToken, staff, permisoPersonal('AHORRO_KIDS_CREAR'), ahorroKids.crear)
+router.post('/ahorro-kids/:id/depositar', verificarToken, permisoPersonal('AHORRO_KIDS_DEPOSITAR'), ahorroKids.depositar)
+router.get('/ahorro-kids/:id/historial', verificarToken, permisoPersonal('AHORRO_KIDS_VER'), titular('kids', 'id', ahorroKids.historial))
 
 // ── CAJA CHICA ───────────────────────────────────────────────
-router.get ('/caja-chica',                  verificarToken, cajaChica.listar)
-router.post('/caja-chica',                  verificarToken, staff, cajaChica.crear)
-router.delete('/caja-chica/:id',            verificarToken, staff, cajaChica.eliminar)
-router.get ('/caja-chica/saldo',            verificarToken, cajaChica.saldo)
-router.get ('/caja-chica/categorias',       verificarToken, cajaChica.categorias)
-router.get ('/caja-chica/resumen',          verificarToken, cajaChica.resumenCategoria)
+router.get('/caja-chica', verificarToken, permisoPersonal('CAJA_VER'), staff, cajaChica.listar)
+router.post('/caja-chica', verificarToken, staff, permisoPersonal('CAJA_CREAR'), cajaChica.crear)
+router.delete('/caja-chica/:id', verificarToken, staff, permisoPersonal('CAJA_ELIMINAR'), cajaChica.eliminar)
+router.get('/caja-chica/saldo', verificarToken, permisoPersonal('CAJA_VER'), staff, cajaChica.saldo)
+router.get('/caja-chica/categorias', verificarToken, permisoPersonal('CAJA_VER'), staff, cajaChica.categorias)
+router.get('/caja-chica/resumen', verificarToken, permisoPersonal('CAJA_VER'), staff, cajaChica.resumenCategoria)
 
 // ── CUENTAS DE AHORRO ────────────────────────────────────────
-router.get ('/cuentas-ahorro',              verificarToken, staff, cuentasAhorro.listar)
-router.get ('/cuentas-ahorro/socio/:socioId', verificarToken, cuentasAhorro.obtenerPorSocio)
-router.get ('/cuentas-ahorro/:id',          verificarToken, cuentasAhorro.obtener)
-router.post('/cuentas-ahorro',              verificarToken, staff, cuentasAhorro.crear)
-router.post('/cuentas-ahorro/:id/depositar', verificarToken, staff, cuentasAhorro.depositar)
-router.post('/cuentas-ahorro/:id/retirar',  verificarToken, staff, cuentasAhorro.retirar)
-router.get ('/cuentas-ahorro/:id/extracto', verificarToken, cuentasAhorro.extracto)
-router.patch('/cuentas-ahorro/:id/estado',  verificarToken, staff, cuentasAhorro.cambiarEstado)
+router.get('/cuentas-ahorro', verificarToken, staff, permisoPersonal('AHORRO_VER'), cuentasAhorro.listar)
+router.get('/cuentas-ahorro/socio/:socioId', verificarToken, permisoPersonal('AHORRO_VER'), titular('socio', 'socioId', cuentasAhorro.obtenerPorSocio))
+router.get('/cuentas-ahorro/:id', verificarToken, permisoPersonal('AHORRO_VER'), titular('ahorro', 'id', cuentasAhorro.obtener))
+router.post('/cuentas-ahorro', verificarToken, staff, permisoPersonal('AHORRO_CREAR'), cuentasAhorro.crear)
+router.post('/cuentas-ahorro/:id/depositar', verificarToken, staff, permisoPersonal('AHORRO_DEPOSITAR'), cuentasAhorro.depositar)
+router.post('/cuentas-ahorro/:id/retirar', verificarToken, staff, permisoPersonal('AHORRO_RETIRAR'), cuentasAhorro.retirar)
+router.get('/cuentas-ahorro/:id/extracto', verificarToken, permisoPersonal('AHORRO_VER'), titular('ahorro', 'id', cuentasAhorro.extracto))
+router.patch('/cuentas-ahorro/:id/estado', verificarToken, staff, permisoPersonal('AHORRO_EDITAR'), cuentasAhorro.cambiarEstado)
 
 // ── CUENTAS CORRIENTE ────────────────────────────────────────
-router.get ('/cuentas-corriente',           verificarToken, staff, cuentasCorriente.listar)
-router.get ('/cuentas-corriente/socio/:socioId', verificarToken, cuentasCorriente.obtenerPorSocio)
-router.get ('/cuentas-corriente/:id',       verificarToken, cuentasCorriente.obtener)
-router.post('/cuentas-corriente',           verificarToken, staff, cuentasCorriente.crear)
-router.post('/cuentas-corriente/:id/depositar', verificarToken, staff, cuentasCorriente.depositar)
-router.post('/cuentas-corriente/:id/retirar', verificarToken, staff, cuentasCorriente.retirar)
-router.get ('/cuentas-corriente/:id/extracto', verificarToken, cuentasCorriente.extracto)
-router.patch('/cuentas-corriente/:id/estado', verificarToken, staff, cuentasCorriente.cambiarEstado)
+router.get('/cuentas-corriente', verificarToken, staff, permisoPersonal('CORRIENTE_VER'), cuentasCorriente.listar)
+router.get('/cuentas-corriente/socio/:socioId', verificarToken, permisoPersonal('CORRIENTE_VER'), titular('socio', 'socioId', cuentasCorriente.obtenerPorSocio))
+router.get('/cuentas-corriente/:id', verificarToken, permisoPersonal('CORRIENTE_VER'), titular('corriente', 'id', cuentasCorriente.obtener))
+router.post('/cuentas-corriente', verificarToken, staff, permisoPersonal('CORRIENTE_CREAR'), cuentasCorriente.crear)
+router.post('/cuentas-corriente/:id/depositar', verificarToken, staff, permisoPersonal('CORRIENTE_DEPOSITAR'), cuentasCorriente.depositar)
+router.post('/cuentas-corriente/:id/retirar', verificarToken, staff, permisoPersonal('CORRIENTE_RETIRAR'), cuentasCorriente.retirar)
+router.get('/cuentas-corriente/:id/extracto', verificarToken, permisoPersonal('CORRIENTE_VER'), titular('corriente', 'id', cuentasCorriente.extracto))
+router.patch('/cuentas-corriente/:id/estado', verificarToken, staff, permisoPersonal('CORRIENTE_EDITAR'), cuentasCorriente.cambiarEstado)
 
 // ── TRANSFERENCIAS ───────────────────────────────────────────
-router.post('/transferencias',              verificarToken, transferencias.transferir)
-router.get ('/transferencias',              verificarToken, transferencias.historial)
-router.get ('/transferencias/buscar-cuenta', verificarToken, transferencias.buscarCuenta)
-router.get ('/transferencias/:id',          verificarToken, transferencias.obtener)
-router.patch('/transferencias/:id/estado',  verificarToken, staff, transferencias.actualizarEstado)
+router.post('/transferencias', verificarToken, permisoPersonal('TRANSFERENCIAS_CREAR'), transferencias.transferir)
+router.get('/transferencias', verificarToken, permisoPersonal('TRANSFERENCIAS_VER'), transferencias.historial)
+router.get('/transferencias/buscar-cuenta', verificarToken, permisoPersonal('TRANSFERENCIAS_VER'), transferencias.buscarCuenta)
+router.get('/transferencias/:id', verificarToken, permisoPersonal('TRANSFERENCIAS_VER'), transferencias.obtener)
+router.patch('/transferencias/:id/estado', verificarToken, staff, permisoPersonal('TRANSFERENCIAS_EDITAR'), transferencias.actualizarEstado)
 
 // ── TARJETAS ─────────────────────────────────────────────────
-router.get ('/tarjetas',                    verificarToken, staff, tarjetas.listar)
-router.get ('/tarjetas/socio/:socioId',     verificarToken, tarjetas.obtenerPorSocio)
-router.post('/tarjetas',                    verificarToken, staff, tarjetas.emitir)
-router.patch('/tarjetas/:id/estado',        verificarToken, staff, tarjetas.cambiarEstado)
+router.get('/tarjetas', verificarToken, staff, permisoPersonal('TARJETAS_VER'), tarjetas.listar)
+router.get('/tarjetas/socio/:socioId', verificarToken, permisoPersonal('TARJETAS_VER'), titular('socio', 'socioId', tarjetas.obtenerPorSocio))
+router.post('/tarjetas', verificarToken, staff, permisoPersonal('TARJETAS_CREAR'), tarjetas.emitir)
+router.patch('/tarjetas/:id/estado', verificarToken, staff, permisoPersonal('TARJETAS_EDITAR'), tarjetas.cambiarEstado)
 
 // ── NOTIFICACIONES ───────────────────────────────────────────
 router.get ('/notificaciones',              verificarToken, notificaciones.listar)
@@ -109,16 +110,16 @@ router.patch('/notificaciones/:id/leer',    verificarToken, notificaciones.marca
 router.patch('/notificaciones/leer-todas',  verificarToken, notificaciones.marcarTodasLeidas)
 
 // ── AUDITORÍA ────────────────────────────────────────────────
-router.get ('/auditoria',                   verificarToken, staff, auditoria.listar)
+router.get('/auditoria', verificarToken, staff, permisoPersonal('AUDITORIA_VER'), auditoria.listar)
 
 // ── ASISTENTE FINANCIERO (chatbot) ───────────────────────────
-router.post('/chat/consultar',              verificarToken, staff, chat.consultar)
+router.post('/chat/consultar', verificarToken, staff, permisoPersonal('CHAT_CREAR'), chat.consultar)
 
 // ── REPORTES ─────────────────────────────────────────────────
-router.get ('/reportes/general',            verificarToken, reportes.resumenGeneral)
-router.get ('/reportes/prestamos',          verificarToken, reportes.reportePrestamos)
-router.get ('/reportes/aportaciones',       verificarToken, reportes.reporteAportaciones)
-router.get ('/reportes/alertas',            verificarToken, reportes.alertasCuotas)
-router.get ('/reportes/amortizacion/:id',   verificarToken, reportes.tablaAmortizacion)
+router.get('/reportes/general', verificarToken, staff, permisoPersonal('REPORTES_VER'), reportes.resumenGeneral)
+router.get('/reportes/prestamos', verificarToken, staff, permisoPersonal('REPORTES_VER'), reportes.reportePrestamos)
+router.get('/reportes/aportaciones', verificarToken, staff, permisoPersonal('REPORTES_VER'), reportes.reporteAportaciones)
+router.get('/reportes/alertas', verificarToken, staff, permisoPersonal('REPORTES_VER'), reportes.alertasCuotas)
+router.get('/reportes/amortizacion/:id', verificarToken, staff, permisoPersonal('REPORTES_VER'), reportes.tablaAmortizacion)
 
 module.exports = router

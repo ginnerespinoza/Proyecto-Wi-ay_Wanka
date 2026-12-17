@@ -1,3 +1,4 @@
+const { esPersonal } = require('../middleware/roles')
 const pool = require('../db/pool')
 
 const calcularCuotaFrancesa = (monto, tasa, cuotas) => {
@@ -20,8 +21,9 @@ const listar = async (req, res) => {
        JOIN socios s ON s.id=p.socio_id
        LEFT JOIN cuotas c ON c.prestamo_id=p.id
        LEFT JOIN estados_cuota ec ON ec.id=c.estado_id
+       WHERE ($1::boolean OR s.usuario_id = $2)
        GROUP BY p.id, ep.codigo, s.nombres, s.apellidos, s.codigo
-       ORDER BY p.creado_en DESC`
+       ORDER BY p.creado_en DESC`, [esPersonal(req.usuario), req.usuario.id]
     )
     res.json(r.rows)
   } catch (err) { console.error('Error listar préstamos:', err.message); res.status(500).json({ error: 'Error al listar préstamos' }) }
@@ -34,7 +36,7 @@ const obtener = async (req, res) => {
        FROM prestamos p
        JOIN estados_prestamo ep ON ep.id=p.estado_id
        JOIN socios s ON s.id=p.socio_id
-       WHERE p.id=$1`, [req.params.id]
+       WHERE p.id=$1 AND ($2::boolean OR s.usuario_id=$3)`, [req.params.id, esPersonal(req.usuario), req.usuario.id]
     )
     if (!p.rows[0]) return res.status(404).json({ error: 'Préstamo no encontrado' })
     const c = await pool.query(
@@ -56,10 +58,10 @@ const crear = async (req, res) => {
   const { socio_id, monto, tasa_interes, num_cuotas, fecha_desembolso, observaciones } = req.body
   if (!socio_id || !uuidRe.test(String(socio_id))) return res.status(400).json({ error: 'Socio inválido' })
   if (!monto || !num_cuotas) return res.status(400).json({ error: 'Socio, monto y número de cuotas son requeridos' })
-  const tasa = parseFloat(tasa_interes || 2) / 100
+  const tasa = Number(tasa_interes ?? 2) / 100
   if (!Number.isFinite(tasa) || tasa < 0 || tasa > 1) return res.status(400).json({ error: 'Tasa inválida' })
-  const montoNum = parseFloat(monto)
-  const cuotasNum = parseInt(num_cuotas, 10)
+  const montoNum = Number(monto)
+  const cuotasNum = Number(num_cuotas)
   if (!Number.isFinite(montoNum) || montoNum <= 0 || montoNum > 999999999.99) return res.status(400).json({ error: 'Monto inválido' })
   if (!Number.isInteger(cuotasNum) || cuotasNum < 1 || cuotasNum > 120) return res.status(400).json({ error: 'Número de cuotas inválido' })
   const soc = await pool.query(
@@ -143,7 +145,7 @@ const registrarPago = async (req, res) => {
     await client.query('BEGIN')
     const cuota = await client.query(
       `SELECT c.id, c.monto_total, c.fecha_vencimiento, ec.codigo AS estado FROM cuotas c
-       JOIN estados_cuota ec ON ec.id=c.estado_id WHERE c.id=$1`, [cuota_id]
+       JOIN estados_cuota ec ON ec.id=c.estado_id WHERE c.id=$1 FOR UPDATE OF c`, [cuota_id]
     )
     if (!cuota.rows[0]) {
       await client.query('ROLLBACK')
@@ -187,9 +189,10 @@ const registrarPago = async (req, res) => {
 const simularCuota = (req, res) => {
   const { monto, tasa_interes, num_cuotas } = req.query
   if (!monto || !num_cuotas) return res.status(400).json({ error: 'Monto y número de cuotas requeridos' })
-  const tasa = parseFloat(tasa_interes || 2) / 100
-  const nc = parseInt(num_cuotas, 10)
-  const mn = parseFloat(monto)
+  const tasa = Number(tasa_interes ?? 2) / 100
+  if (!Number.isFinite(tasa) || tasa < 0 || tasa > 1) return res.status(400).json({ error: "Tasa inválida" })
+  const nc = Number(num_cuotas)
+  const mn = Number(monto)
   if (!Number.isFinite(mn) || mn <= 0) return res.status(400).json({ error: 'Monto inválido' })
   if (!Number.isInteger(nc) || nc < 1 || nc > 120) return res.status(400).json({ error: 'Cuotas inválidas' })
   const monto_cuota = calcularCuotaFrancesa(mn, tasa, nc)

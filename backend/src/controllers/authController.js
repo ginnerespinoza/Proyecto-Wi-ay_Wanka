@@ -9,17 +9,23 @@ const login = async (req, res) => {
   const { email, password } = req.body
   if (!email || !password) return res.status(400).json({ error: 'Email y contraseña requeridos' })
   try {
+    const correo = email.trim().toLowerCase()
+    await pool.query(
+      `UPDATE usuarios SET intentos_fallidos=0, bloqueado_hasta=NULL,
+         estado_id=(SELECT id FROM estados_generales WHERE codigo='ACTIVO')
+       WHERE correo=$1 AND bloqueado_hasta <= now()
+         AND estado_id=(SELECT id FROM estados_generales WHERE codigo='BLOQUEADO')`, [correo])
     const r = await pool.query(
       `SELECT u.id, u.nombre, u.apellido, u.correo, u.password_hash,
-              u.estado_id, u.bloqueado_hasta,
+              u.version_sesion, u.estado_id, u.bloqueado_hasta,
               eg.codigo AS estado_codigo,
               array_agg(ro.codigo) AS roles
        FROM usuarios u
        JOIN estados_generales eg ON eg.id = u.estado_id
        LEFT JOIN usuarios_roles ur ON ur.usuario_id = u.id
-       LEFT JOIN roles ro ON ro.id = ur.rol_id
+       LEFT JOIN roles ro ON ro.id = ur.rol_id AND ro.estado_id=(SELECT id FROM estados_generales WHERE codigo='ACTIVO')
        WHERE u.correo = $1
-       GROUP BY u.id, eg.codigo`, [email.trim().toLowerCase()]
+       GROUP BY u.id, eg.codigo`, [correo]
     )
     if (r.rows.length === 0) return res.status(401).json({ error: 'Credenciales inválidas' })
     const u = r.rows[0]
@@ -42,25 +48,26 @@ const login = async (req, res) => {
              estado_id = CASE WHEN intentos_fallidos + 1 >= 5
                THEN (SELECT id FROM estados_generales WHERE codigo = 'BLOQUEADO')
                ELSE estado_id END
-         WHERE id = $1::uuid`,
-        [u.id]
+         WHERE id = $1::uuid AND version_sesion=$2`,
+        [u.id, u.version_sesion]
       )
       return res.status(401).json({ error: 'Credenciales inválidas' })
     }
 
-    await pool.query(
+    const acceso = await pool.query(
       `UPDATE usuarios
        SET intentos_fallidos = 0,
            bloqueado_hasta = NULL,
-           ultimo_acceso = NOW(),
-           estado_id = (SELECT id FROM estados_generales WHERE codigo = 'ACTIVO')
-       WHERE id = $1::uuid`,
-      [u.id]
+           ultimo_acceso = NOW()
+       WHERE id = $1::uuid AND version_sesion=$2`,
+      [u.id, u.version_sesion]
     )
 
-    const rol = u.roles?.find(x => x && x !== 'null') || 'OPERADOR'
+    if (!acceso.rowCount) return res.status(401).json({ error: 'Vuelva a iniciar sesión' })
+    const rol = u.roles?.find(x => ['ADMINISTRADOR', 'OPERADOR', 'SOCIO'].includes(x))
+    if (!rol) return res.status(403).json({ error: 'Cuenta sin rol autorizado' })
     const token = jwt.sign(
-      { id: u.id, correo: u.correo, rol: rol.toLowerCase(), nombre: u.nombre, apellido: u.apellido },
+      { id: u.id, version: u.version_sesion, correo: u.correo, rol: rol.toLowerCase(), nombre: u.nombre, apellido: u.apellido },
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRES || '8h' }
     )
@@ -138,7 +145,7 @@ const perfil = async (req, res) => {
     )
     if (!r.rows[0]) return res.status(404).json({ error: 'No encontrado' })
     const u = r.rows[0]
-    res.json({ ...u, rol: u.roles?.find(x => x && x !== 'null')?.toLowerCase() || 'operador' })
+    res.json({ ...u, rol: req.usuario.rol })
   } catch { res.status(500).json({ error: 'Error al obtener perfil' }) }
 }
 

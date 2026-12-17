@@ -39,11 +39,11 @@ const listar = async (req, res) => {
 }
 
 // ── Tarjetas de un socio ─────────────────────────────────────
-const obtenerPorSocio = async (req, res) => {
+const obtenerPorSocio = async (req, res, lector) => {
   if (!uuidRe.test(String(req.params.socioId)))
     return res.status(400).json({ error: 'ID de socio inválido' })
   try {
-    const r = await pool.query(
+    const r = await lector.query(
       `SELECT t.id, t.tipo_tarjeta, t.numero_enmascarado, t.titular,
               t.fecha_vencimiento, t.fecha_emision, t.limite_credito,
               t.saldo_utilizado, t.tipo_cuenta, eg.codigo AS estado_codigo

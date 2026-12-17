@@ -1,3 +1,4 @@
+const { esPersonal } = require('../middleware/roles')
 const pool = require('../db/pool')
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -9,18 +10,19 @@ const transferir = async (req, res) => {
     monto, descripcion
   } = req.body
 
-  if (!cuenta_origen_id || !uuidRe.test(String(cuenta_origen_id)))
+  if (typeof cuenta_origen_id !== 'string' || !uuidRe.test(cuenta_origen_id))
     return res.status(400).json({ error: 'Cuenta origen inválida' })
-  if (!cuenta_destino_id || !uuidRe.test(String(cuenta_destino_id)))
+  if (typeof cuenta_destino_id !== 'string' || !uuidRe.test(cuenta_destino_id))
     return res.status(400).json({ error: 'Cuenta destino inválida' })
-  if (cuenta_origen_id === cuenta_destino_id)
+  if (cuenta_origen_id.toLowerCase() === cuenta_destino_id.toLowerCase())
     return res.status(400).json({ error: 'Las cuentas origen y destino no pueden ser la misma' })
-  if (!['AHORRO', 'CORRIENTE'].includes(String(tipo_origen).toUpperCase()))
+  if (typeof tipo_origen !== 'string' || !['AHORRO', 'CORRIENTE'].includes(tipo_origen.toUpperCase()))
     return res.status(400).json({ error: 'Tipo de cuenta origen inválido' })
-  if (!['AHORRO', 'CORRIENTE'].includes(String(tipo_destino).toUpperCase()))
+  if (typeof tipo_destino !== 'string' || !['AHORRO', 'CORRIENTE'].includes(tipo_destino.toUpperCase()))
     return res.status(400).json({ error: 'Tipo de cuenta destino inválido' })
 
-  const m = parseFloat(monto)
+  const importe = ['string', 'number'].includes(typeof monto) ? String(monto).trim() : ''
+  const m = /^\d+(?:\.\d{1,2})?$/.test(importe) ? Number(importe) : NaN
   if (!Number.isFinite(m) || m <= 0 || m > 999999999.99)
     return res.status(400).json({ error: 'Monto inválido' })
   if (!descripcion || !String(descripcion).trim())
@@ -31,14 +33,16 @@ const transferir = async (req, res) => {
   const tablaOrigen = tipoOrigen === 'AHORRO' ? 'cuentas_ahorro' : 'cuentas_corriente'
   const tablaDestino = tipoDestino === 'AHORRO' ? 'cuentas_ahorro' : 'cuentas_corriente'
 
-  const client = await pool.connect()
+  let client
+  let errorDeConexion
   try {
+    client = await pool.connect()
     await client.query('BEGIN')
 
     // Bloquear cuentas en orden consistente para evitar deadlock
-    const ids = [cuenta_origen_id, cuenta_destino_id].sort()
+    const ids = [cuenta_origen_id.toLowerCase(), cuenta_destino_id.toLowerCase()].sort()
     for (const id of ids) {
-      const tabla = id === cuenta_origen_id ? tablaOrigen : tablaDestino
+      const tabla = id === cuenta_origen_id.toLowerCase() ? tablaOrigen : tablaDestino
       await client.query(`SELECT id FROM ${tabla} WHERE id = $1 FOR UPDATE`, [id])
     }
 
@@ -47,8 +51,10 @@ const transferir = async (req, res) => {
       `SELECT c.*, eg.codigo AS estado_codigo
        FROM ${tablaOrigen} c
        JOIN estados_generales eg ON eg.id = c.estado_id
-       WHERE c.id = $1`,
-      [cuenta_origen_id]
+       WHERE c.id = $1 AND ($2::boolean OR EXISTS (
+         SELECT 1 FROM socios s WHERE s.id = c.socio_id AND s.usuario_id = $3
+       ))`,
+      [cuenta_origen_id, esPersonal(req.usuario), req.usuario.id]
     )
     if (!origen.rows[0]) {
       await client.query('ROLLBACK')
@@ -167,11 +173,14 @@ const transferir = async (req, res) => {
       saldo_destino: saldoDestinoAntes + m
     })
   } catch (err) {
-    await client.query('ROLLBACK')
+    if (client) {
+      try { await client.query('ROLLBACK') }
+      catch (error) { errorDeConexion = error }
+    }
     console.error(err)
     res.status(500).json({ error: 'Error al realizar transferencia' })
   } finally {
-    client.release()
+    client?.release(errorDeConexion)
   }
 }
 
@@ -193,8 +202,8 @@ const historial = async (req, res) => {
              LEFT JOIN socios s_o ON s_o.id = COALESCE(ca_o.socio_id, cc_o.socio_id)
              LEFT JOIN socios s_d ON s_d.id = COALESCE(ca_d.socio_id, cc_d.socio_id)
              LEFT JOIN usuarios u ON u.id = t.registrado_por
-             WHERE 1=1`
-    const params = []
+             WHERE ($1::boolean OR $2 IN (s_o.usuario_id, s_d.usuario_id))`
+    const params = [esPersonal(req.usuario), req.usuario.id]
     if (cuenta_id) {
       params.push(cuenta_id)
       q += ` AND (t.cuenta_origen_id = $${params.length} OR t.cuenta_destino_id = $${params.length})`
@@ -271,7 +280,8 @@ const obtener = async (req, res) => {
        LEFT JOIN socios s_o ON s_o.id = COALESCE(ca_o.socio_id, cc_o.socio_id)
        LEFT JOIN socios s_d ON s_d.id = COALESCE(ca_d.socio_id, cc_d.socio_id)
        LEFT JOIN usuarios u ON u.id = t.registrado_por
-       WHERE t.id = $1`, [req.params.id]
+       WHERE t.id = $1 AND ($2::boolean OR $3 IN (s_o.usuario_id, s_d.usuario_id))`,
+      [req.params.id, esPersonal(req.usuario), req.usuario.id]
     )
     if (!r.rows[0]) return res.status(404).json({ error: 'Transferencia no encontrada' })
     res.json(r.rows[0])
@@ -292,9 +302,13 @@ const actualizarEstado = async (req, res) => {
   if (!uuidRe.test(String(id)))
     return res.status(400).json({ error: 'ID inválido' })
 
-  const client = await pool.connect()
+  let client
+  let falloRollback
+  let enTransaccion = false
   try {
+    client = await pool.connect()
     await client.query('BEGIN')
+    enTransaccion = true
 
     const t = await client.query('SELECT * FROM transferencias WHERE id = $1 FOR UPDATE', [id])
     if (!t.rows[0]) {
@@ -395,6 +409,17 @@ const actualizarEstado = async (req, res) => {
          req.usuario.id]
       )
 
+      // Conciliar los dos saldos persistidos antes de confirmar la devolución.
+      const { rows: [saldos] } = await client.query(
+        `SELECT o.saldo AS origen, d.saldo AS destino
+           FROM ${tablaOrigen} o, ${tablaDestino} d
+          WHERE o.id=$1 AND d.id=$2 AND o.saldo=$3::numeric+$5::numeric
+            AND d.saldo=$4::numeric-$5::numeric`,
+        [transfer.cuenta_origen_id, transfer.cuenta_destino_id,
+         origen.rows[0].saldo, destino.rows[0].saldo, transfer.monto]
+      )
+      if (!saldos) throw new Error('Los saldos no concilian con la reversión')
+
       // Actualizar estado
       await client.query(
         'UPDATE transferencias SET estado = $1 WHERE id = $2',
@@ -402,11 +427,12 @@ const actualizarEstado = async (req, res) => {
       )
 
       await client.query('COMMIT')
+      enTransaccion = false
 
       // Notificaciones
       try {
         for (const cuentaId of [transfer.cuenta_origen_id, transfer.cuenta_destino_id]) {
-          const userNotif = await pool.query(
+          const userNotif = await client.query(
             `SELECT u.id FROM cuentas_ahorro ca
              JOIN socios s ON s.id = ca.socio_id
              JOIN usuarios u ON u.id = s.usuario_id
@@ -420,7 +446,7 @@ const actualizarEstado = async (req, res) => {
           )
           if (userNotif.rows[0]) {
             const esOrigen = cuentaId === transfer.cuenta_origen_id
-            await pool.query(
+            await client.query(
               `INSERT INTO notificaciones (usuario_id, tipo, titulo, mensaje, url_accion)
                VALUES ($1, $2, $3, $4, '/cliente')`,
               [userNotif.rows[0].id,
@@ -440,8 +466,8 @@ const actualizarEstado = async (req, res) => {
         mensaje: 'Transferencia revertida correctamente',
         referencia: transfer.referencia,
         monto,
-        saldo_origen: saldoOrigen + monto,
-        saldo_destino: saldoDestino - monto
+        saldo_origen: Number(saldos.origen),
+        saldo_destino: Number(saldos.destino)
       })
       return
     }
@@ -459,11 +485,12 @@ const actualizarEstado = async (req, res) => {
       )
 
       await client.query('COMMIT')
+      enTransaccion = false
 
       // Notificaciones
       try {
         for (const cuentaId of [transfer.cuenta_origen_id, transfer.cuenta_destino_id]) {
-          const userNotif = await pool.query(
+          const userNotif = await client.query(
             `SELECT u.id FROM cuentas_ahorro ca
              JOIN socios s ON s.id = ca.socio_id
              JOIN usuarios u ON u.id = s.usuario_id
@@ -476,7 +503,7 @@ const actualizarEstado = async (req, res) => {
             [cuentaId]
           )
           if (userNotif.rows[0]) {
-            await pool.query(
+            await client.query(
               `INSERT INTO notificaciones (usuario_id, tipo, titulo, mensaje, url_accion)
                VALUES ($1, 'ADVERTENCIA', 'Transferencia fallida',
                        $2, '/cliente')`,
@@ -489,16 +516,19 @@ const actualizarEstado = async (req, res) => {
         console.error('Error al crear notificaciones de fallida:', notifErr.message)
       }
 
-      const actualizada = await pool.query('SELECT * FROM transferencias WHERE id = $1', [id])
+      const actualizada = await client.query('SELECT * FROM transferencias WHERE id = $1', [id])
       res.json(actualizada.rows[0])
       return
     }
   } catch (err) {
-    await client.query('ROLLBACK')
+    if (enTransaccion) {
+      try { await client.query('ROLLBACK') }
+      catch (error) { falloRollback = error; console.error('Error al deshacer la transacción:', error) }
+    }
     console.error(err)
     res.status(500).json({ error: 'Error al actualizar estado de transferencia' })
   } finally {
-    client.release()
+    client?.release(falloRollback)
   }
 }
 

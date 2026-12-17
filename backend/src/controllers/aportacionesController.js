@@ -7,6 +7,10 @@ const listar = async (req, res) => {
     const { socio_id, anio } = req.query
     let q = `SELECT a.*, s.nombres, s.apellidos, s.codigo FROM aportaciones a JOIN socios s ON s.id=a.socio_id`
     const params = []; const where = []
+    if (req.usuario.rol === 'socio') {
+      params.push(req.usuario.id)
+      where.push('a.socio_id IN (SELECT id FROM socios WHERE usuario_id=$1)')
+    }
     if (socio_id) {
       if (!uuidRe.test(String(socio_id))) return res.status(400).json({ error: 'Socio inválido' })
       params.push(socio_id); where.push(`a.socio_id=$${params.length}`)
@@ -59,10 +63,10 @@ const resumenAnual = async (req, res) => {
   try {
     const anio = parseInt(req.params.anio, 10)
     if (!Number.isInteger(anio) || anio < 2020 || anio > 2100) return res.status(400).json({ error: 'Año inválido' })
-    const r = await pool.query('SELECT * FROM v_aportaciones_anuales WHERE anio=$1 ORDER BY apellidos,nombres', [anio])
+    const r = await pool.query('SELECT * FROM v_aportaciones_anuales WHERE anio=$1 AND ($2::boolean OR socio_id IN (SELECT id FROM socios WHERE usuario_id=$3)) ORDER BY apellidos,nombres', [anio,req.usuario.rol !== 'socio',req.usuario.id])
     const detalle = await pool.query(
       `SELECT a.socio_id, a.mes, a.monto, a.fecha_pago, a.es_segundo_domingo
-       FROM aportaciones a WHERE a.anio=$1`, [anio]
+       FROM aportaciones a WHERE a.anio=$1 AND ($2::boolean OR a.socio_id IN (SELECT id FROM socios WHERE usuario_id=$3))`, [anio,req.usuario.rol !== 'socio',req.usuario.id]
     )
     const porSocio = {}
     detalle.rows.forEach(d => {
